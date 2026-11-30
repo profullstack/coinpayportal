@@ -17,6 +17,7 @@
 
 import { ethers } from 'ethers';
 import { getGasRelayer } from '@/lib/wallets/evm-gas';
+import { withRelayerNonce } from '@/lib/wallets/nonce-lane';
 import type { SystemBlockchain } from '@/lib/wallets/system-wallet';
 import { evmChainId, type V2Authorization } from './v2';
 
@@ -41,7 +42,7 @@ const CHAIN_TO_SYSTEM_WALLET: Record<number, SystemBlockchain> = {
   8453: 'ETH', // Base derives from the ETH family
 };
 
-const RPC_BY_CHAIN_ID: Record<number, string | undefined> = {
+export const RPC_BY_CHAIN_ID: Record<number, string | undefined> = {
   1: process.env.ETHEREUM_RPC_URL || 'https://ethereum-rpc.publicnode.com',
   137: process.env.POLYGON_RPC_URL || 'https://polygon-bor-rpc.publicnode.com',
   8453: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
@@ -117,17 +118,21 @@ export async function settleExactEvmV2({
     );
   }
 
-  const tx = await token.transferWithAuthorization(
-    authorization.from,
-    authorization.to,
-    authorization.value,
-    authorization.validAfter,
-    authorization.validBefore,
-    authorization.nonce,
-    sig.v,
-    sig.r,
-    sig.s,
-    { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT },
+  // Broadcast through the relayer's nonce lane: concurrent settles from one
+  // relayer otherwise read the same pending nonce and collide (2026-11-18).
+  const tx = await withRelayerNonce(`${chainId}:${relayer.address}`, provider, relayer.address, (nonce) =>
+    token.transferWithAuthorization(
+      authorization.from,
+      authorization.to,
+      authorization.value,
+      authorization.validAfter,
+      authorization.validBefore,
+      authorization.nonce,
+      sig.v,
+      sig.r,
+      sig.s,
+      { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT, nonce },
+    ),
   );
 
   const receipt = await tx.wait();
