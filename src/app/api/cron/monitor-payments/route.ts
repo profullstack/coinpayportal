@@ -17,6 +17,8 @@ import { monitorLightningPayments, syncLnbitsPayments } from './lightning-monito
 import { monitorSeries } from './series-monitor';
 import { monitorEmails } from './email-monitor';
 import { checkRelayerFloats } from '@/lib/wallets/relayer-health';
+import { sweepStaleX402Payments } from '@/lib/x402/stale-sweep';
+import { claimOpsSlot } from '@/lib/ops/alerts';
 import { runInvoiceMonitorCycle, runInvoiceSchedulerCycle } from '@/lib/payments/monitor-invoices';
 import { expireEndedSubscriptions } from '@/lib/subscriptions/service';
 import { isCronSecret } from '@/lib/auth/secret-compare';
@@ -95,6 +97,16 @@ export async function GET(request: NextRequest) {
       await checkRelayerFloats(supabase, now);
     } catch (relayerCheckError) {
       console.error('Relayer float check failed:', relayerCheckError);
+    }
+
+    // Close x402 proofs that can no longer settle (expired EIP-3009
+    // authorizations, abandoned claims), at most every 15 minutes.
+    try {
+      if (await claimOpsSlot(supabase, 'check:x402-stale-sweep', 15 * 60 * 1000, now)) {
+        await sweepStaleX402Payments(supabase, now);
+      }
+    } catch (x402SweepError) {
+      console.error('x402 stale sweep failed:', x402SweepError);
     }
 
     // Monitor invoice payments
