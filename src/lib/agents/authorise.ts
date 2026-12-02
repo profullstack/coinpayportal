@@ -9,10 +9,10 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkAgentLimits, type RefusalReason } from './limits';
-import { findAgentByAddress, getSpending, recordSpend, usdFromTokenUnits } from './store';
+import { confirmSpend, findAgentByAddress, releaseSpend, reserveSpend, usdFromTokenUnits } from './store';
 
 /** Why a spend was refused, including the reasons that are not limits. */
-export type AgentRefusal = RefusalReason | 'unpriceable_asset';
+export type AgentRefusal = RefusalReason | 'unpriceable_asset' | 'reservation_failed' | 'duplicate_nonce';
 
 export interface AgentAuthorisation {
   allowed: boolean;
@@ -27,6 +27,12 @@ export interface AgentAuthorisation {
   message: string | null;
   limitUsd: number | null;
   remainingUsd: number | null;
+  /**
+   * The `agent_spends` row held for this payment while it is broadcast. Set
+   * only when an agent was allowed; confirm it after the transfer, release it
+   * only when nothing was broadcast.
+   */
+  reservationId: string | null;
 }
 
 const allow = (network: string, extra: Partial<AgentAuthorisation> = {}): AgentAuthorisation => ({
@@ -40,91 +46,165 @@ const allow = (network: string, extra: Partial<AgentAuthorisation> = {}): AgentA
   message: null,
   limitUsd: null,
   remainingUsd: null,
+  reservationId: null,
   ...extra,
 });
 
 /**
- * Decide whether to broadcast, for a payer that may or may not be an agent.
+ * Decide whether to broadcast, and if the payer is an agent, reserve the spend.
+ *
+ * The agent is looked up among the SETTLING business's agents only: limits are
+ * that merchant's policy, and another business's row for the same address has
+ * no say over this settlement.
  *
  * A database failure while looking the agent up resolves to "not an agent", so
- * an outage in this table cannot take payments down for everyone. That is a
- * deliberate trade: the limits are a safety rail their owner opted into, not an
- * authorisation boundary protecting a third party, and failing every payment
- * closed would be the larger harm.
+ * an outage in this table cannot take payments down for everyone. Once an agent
+ * IS found, though, every failure refuses: its owner opted into limits, and a
+ * reservation we could not make is a limit we could not enforce.
+ *
+ * `amountUnits` must be the VERIFIED authorization value, the exact amount the
+ * relayer is about to move, not a figure from anywhere else.
  */
 export async function authoriseAgentSpend(
   supabase: SupabaseClient,
   payment: {
+    businessId: string;
     payer: string;
     amountUnits: bigint | string;
     network: string;
     nonce?: string | null;
   },
 ): Promise<AgentAuthorisation> {
-  const agent = await findAgentByAddress(supabase, payment.payer);
+  const agent = await findAgentByAddress(supabase, payment.payer, payment.businessId);
   if (!agent) return allow(payment.network);
 
   const nonce = payment.nonce ?? null;
   const amountUsd = usdFromTokenUnits(payment.amountUnits);
-
-  if (amountUsd === null) {
-    // An agent's limits are in dollars. If we cannot say what this payment is
-    // worth, we cannot say it is under the limit, so it does not go out.
-    return {
-      allowed: false,
-      agentId: agent.id,
-      agentName: agent.name,
-      amountUsd: null,
-      network: payment.network,
-      nonce,
-      reason: 'unpriceable_asset',
-      message:
-        'This payment is in an asset the agent spending limits cannot be measured in, so it was not sent.',
-      limitUsd: null,
-      remainingUsd: null,
-    };
-  }
-
-  const spending = await getSpending(supabase, agent.id);
-  const decision = checkAgentLimits(agent.status, agent.limits, spending, amountUsd);
-
-  return {
-    allowed: decision.allowed,
+  const refusal = (
+    reason: AgentRefusal,
+    message: string,
+    extra: Partial<AgentAuthorisation> = {},
+  ): AgentAuthorisation => ({
+    allowed: false,
     agentId: agent.id,
     agentName: agent.name,
     amountUsd,
     network: payment.network,
     nonce,
-    reason: decision.reason,
-    message: decision.message,
-    limitUsd: decision.limitUsd,
-    remainingUsd: decision.remainingUsd,
-  };
+    reason,
+    message,
+    limitUsd: null,
+    remainingUsd: null,
+    reservationId: null,
+    ...extra,
+  });
+
+  if (amountUsd === null) {
+    // An agent's limits are in dollars. If we cannot say what this payment is
+    // worth, we cannot say it is under the limit, so it does not go out.
+    return refusal(
+      'unpriceable_asset',
+      'This payment is in an asset the agent spending limits cannot be measured in, so it was not sent.',
+    );
+  }
+
+  let reservation;
+  try {
+    reservation = await reserveSpend(supabase, {
+      agentWalletId: agent.id,
+      businessId: payment.businessId,
+      amountUsd,
+      network: payment.network,
+      nonce,
+    });
+  } catch {
+    return refusal(
+      'reservation_failed',
+      'The agent spending limits could not be checked right now, so this payment was not sent. Try again shortly.',
+    );
+  }
+
+  if (!reservation.found) {
+    // Deleted between lookup and lock; nothing left to enforce, nothing reserved.
+    return allow(payment.network);
+  }
+
+  // The database decided under its lock; this re-derives the same decision from
+  // the snapshot it saw, for the message. Both must allow for the spend to go.
+  const decision = checkAgentLimits(reservation.status, reservation.limits, reservation.spending, amountUsd);
+
+  if (reservation.reserved && decision.allowed) {
+    return {
+      allowed: true,
+      agentId: agent.id,
+      agentName: agent.name,
+      amountUsd,
+      network: payment.network,
+      nonce,
+      reason: null,
+      message: null,
+      limitUsd: null,
+      remainingUsd: null,
+      reservationId: reservation.spendId,
+    };
+  }
+
+  if (reservation.reserved && reservation.spendId) {
+    // The two disagreed; refusing is the safe answer, and the hold goes back.
+    try {
+      await releaseSpend(supabase, reservation.spendId);
+    } catch {
+      /* an orphaned hold only understates the allowance */
+    }
+  }
+
+  if (!decision.allowed) {
+    return refusal(decision.reason as AgentRefusal, decision.message ?? 'Refused by agent limits.', {
+      limitUsd: decision.limitUsd,
+      remainingUsd: decision.remainingUsd,
+    });
+  }
+  if (reservation.reason === 'duplicate_nonce') {
+    return refusal('duplicate_nonce', 'This authorization has already been counted against the agent.');
+  }
+  return refusal(
+    (reservation.reason as AgentRefusal) ?? 'reservation_failed',
+    'This payment is over the agent spending limits, so it was not sent.',
+  );
 }
 
 /**
- * Write the spend down, after the broadcast succeeded.
+ * Turn the reservation into a confirmed spend, after the transfer was mined.
  *
  * Never throws. A ledger write that fails must not turn a payment that has
- * already moved on chain into an error the caller will retry, because the retry
- * would be the thing that double-spends. The cost of the failure is an
- * understated allowance, which is the safe direction to be wrong in.
+ * already moved on chain into an error the caller will retry. If this write is
+ * lost the row stays `reserved`, which still counts against every limit.
  */
-export async function recordAgentSpend(
+export async function confirmAgentSpend(
   supabase: SupabaseClient,
   authorisation: AgentAuthorisation,
   txHash?: string | null,
 ): Promise<void> {
-  if (!authorisation.agentId || authorisation.amountUsd === null) return;
+  if (!authorisation.reservationId) return;
   try {
-    await recordSpend(supabase, {
-      agentWalletId: authorisation.agentId,
-      amountUsd: authorisation.amountUsd,
-      network: authorisation.network,
-      nonce: authorisation.nonce,
-      txHash: txHash ?? null,
-    });
+    await confirmSpend(supabase, authorisation.reservationId, txHash ?? null);
   } catch {
-    /* see above: an unrecorded spend is better than a retried broadcast */
+    /* see above */
+  }
+}
+
+/**
+ * Give a reservation back. Call ONLY when the settlement is known to have
+ * broadcast nothing; a possibly-broadcast spend keeps its hold. Never throws.
+ */
+export async function releaseAgentSpend(
+  supabase: SupabaseClient,
+  authorisation: AgentAuthorisation | null,
+): Promise<void> {
+  if (!authorisation?.reservationId) return;
+  try {
+    await releaseSpend(supabase, authorisation.reservationId);
+  } catch {
+    /* an orphaned hold only understates the allowance */
   }
 }

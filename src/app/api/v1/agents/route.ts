@@ -21,6 +21,7 @@ import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { getSpending, rowToAgent } from '@/lib/agents/store';
 import { remainingAllowanceUsd } from '@/lib/agents/limits';
 import { validateAgentInput } from '@/lib/agents/validate';
+import { requireOwnershipProof } from '@/lib/agents/ownership';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -114,6 +115,12 @@ export async function POST(request: NextRequest) {
     const input = validateAgentInput(body);
     if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
 
+    // Knowing an address is not owning it. An EVM or Solana address must sign
+    // a challenge from POST /api/v1/agents/challenge, issued to this business,
+    // before it can be registered here.
+    const ownership = await requireOwnershipProof(supabase, businessId, input.value!.address, body?.ownershipProof);
+    if (!ownership.ok) return NextResponse.json({ error: ownership.error }, { status: ownership.status });
+
     const { data, error } = await supabase
       .from('agent_wallets')
       .insert({
@@ -130,17 +137,18 @@ export async function POST(request: NextRequest) {
         quarterly_limit_usd: input.value!.quarterlyLimitUsd,
         yearly_limit_usd: input.value!.yearlyLimitUsd,
         total_limit_usd: input.value!.totalLimitUsd,
+        ownership_verified_at: ownership.verified ? new Date().toISOString() : null,
       })
       .select('*')
       .single();
 
     if (error) {
-      // One address belongs to one agent globally, because settle looks an
-      // agent up by address alone. Say so rather than returning a bare 500:
-      // the caller can act on it, and it is the only conflict this insert has.
+      // One address is one agent per business (settle looks an agent up by
+      // the settling business and the payer address). Say so rather than
+      // returning a bare 500: it is the only conflict this insert has.
       if (error.code === '23505') {
         return NextResponse.json(
-          { error: 'That address is already registered as an agent wallet.' },
+          { error: 'That address is already registered as an agent wallet for this business.' },
           { status: 409 }
         );
       }

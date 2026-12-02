@@ -20,6 +20,25 @@ import { getGasRelayer } from '@/lib/wallets/evm-gas';
 import { withRelayerNonce } from '@/lib/wallets/nonce-lane';
 import type { SystemBlockchain } from '@/lib/wallets/system-wallet';
 import { evmChainId, type V2Authorization } from './v2';
+import { findV2SettlementAsset, unsupportedV2AssetError } from './v2-assets';
+
+/**
+ * A settlement failure, tagged with whether anything reached the chain.
+ *
+ * `broadcast: false` means no transaction was sent, so nothing moved and any
+ * reservation made for this payment can be released. `broadcast: true` means a
+ * transaction was sent and its outcome is not known to be a clean failure, so
+ * callers must NOT release anything that would let the same money be counted
+ * as unspent.
+ */
+export class SettleV2Error extends Error {
+  readonly broadcast: boolean;
+  constructor(message: string, broadcast: boolean) {
+    super(message);
+    this.name = 'SettleV2Error';
+    this.broadcast = broadcast;
+  }
+}
 
 /**
  * `transferWithAuthorization` in its (v, r, s) form.
@@ -74,18 +93,26 @@ export async function settleExactEvmV2({
   signature: string;
 }): Promise<SettleV2Result> {
   const chainId = evmChainId(network);
-  if (chainId === null) throw new Error(`Not an EVM network: ${network}`);
+  if (chainId === null) throw new SettleV2Error(`Not an EVM network: ${network}`, false);
+
+  // The relayer only ever calls the canonical USDC contract for this chain.
+  // Checked before any RPC call, before the relayer key is even loaded: the
+  // ledger row is supposed to hold an allowed asset already, but this is the
+  // line that decides what code the relayer executes, so it does not trust
+  // anything upstream to have checked.
+  const settlementAsset = findV2SettlementAsset(chainId, asset);
+  if (!settlementAsset) throw new SettleV2Error(unsupportedV2AssetError(chainId, asset), false);
 
   const rpcUrl = RPC_BY_CHAIN_ID[chainId];
-  if (!rpcUrl) throw new Error(`No RPC configured for chain ${chainId}`);
+  if (!rpcUrl) throw new SettleV2Error(`No RPC configured for chain ${chainId}`, false);
 
   const family = CHAIN_TO_SYSTEM_WALLET[chainId];
-  if (!family) throw new Error(`No relayer configured for chain ${chainId}`);
+  if (!family) throw new SettleV2Error(`No relayer configured for chain ${chainId}`, false);
 
   const provider = new ethers.JsonRpcProvider(rpcUrl);
   const relayer = await getGasRelayer(family, provider);
 
-  const token = new ethers.Contract(asset, EIP3009_ABI, relayer.wallet);
+  const token = new ethers.Contract(settlementAsset.asset, EIP3009_ABI, relayer.wallet);
 
   // Refuse early if the token has already seen this nonce. Broadcasting anyway
   // would burn gas on a call the token reverts, and the revert reason is
@@ -93,12 +120,12 @@ export async function settleExactEvmV2({
   try {
     const used = await token.authorizationState(authorization.from, authorization.nonce);
     if (used) {
-      throw new Error('Authorization has already been used on-chain');
+      throw new SettleV2Error('Authorization has already been used on-chain', false);
     }
   } catch (err) {
     // A token that does not expose authorizationState is still settleable —
     // only re-throw our own refusal.
-    if ((err as Error).message?.includes('already been used')) throw err;
+    if (err instanceof SettleV2Error) throw err;
   }
 
   // Split the signature. `ethers.Signature.from` validates the shape and
@@ -107,21 +134,23 @@ export async function settleExactEvmV2({
   try {
     sig = ethers.Signature.from(signature);
   } catch (err) {
-    throw new Error(`Malformed signature: ${(err as Error).message}`);
+    throw new SettleV2Error(`Malformed signature: ${(err as Error).message}`, false);
   }
 
   const estimatedCost = await estimateCost(provider);
   if (relayer.balance < estimatedCost) {
-    throw new Error(
+    throw new SettleV2Error(
       `Gas relayer ${relayer.address} has ${ethers.formatEther(relayer.balance)} on chain ` +
         `${chainId}, needs about ${ethers.formatEther(estimatedCost)} — top up the float`,
+      false,
     );
   }
 
-  // Broadcast through the relayer's nonce lane: concurrent settles from one
-  // relayer otherwise read the same pending nonce and collide (2026-11-18).
-  const tx = await withRelayerNonce(`${chainId}:${relayer.address}`, provider, relayer.address, (nonce) =>
-    token.transferWithAuthorization(
+  // Simulate first. A transfer the token would revert (payer moved the funds,
+  // bad signature, expired window) costs the relayer real gas if broadcast;
+  // an eth_call costs nothing. Only a clean simulation is sent.
+  try {
+    await token.transferWithAuthorization.staticCall(
       authorization.from,
       authorization.to,
       authorization.value,
@@ -131,14 +160,49 @@ export async function settleExactEvmV2({
       sig.v,
       sig.r,
       sig.s,
-      { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT, nonce },
-    ),
-  );
+      { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT },
+    );
+  } catch (err) {
+    throw new SettleV2Error(
+      `Authorization transfer would revert, not broadcast: ${(err as Error).message}`,
+      false,
+    );
+  }
 
-  const receipt = await tx.wait();
+  // Broadcast through the relayer's nonce lane: concurrent settles from one
+  // relayer otherwise read the same pending nonce and collide (2026-11-18).
+  let tx: ethers.ContractTransactionResponse;
+  try {
+    tx = await withRelayerNonce(`${chainId}:${relayer.address}`, provider, relayer.address, (nonce) =>
+      token.transferWithAuthorization(
+        authorization.from,
+        authorization.to,
+        authorization.value,
+        authorization.validAfter,
+        authorization.validBefore,
+        authorization.nonce,
+        sig.v,
+        sig.r,
+        sig.s,
+        { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT, nonce },
+      ),
+    );
+  } catch (err) {
+    // Sending failed. Whether a node accepted it before erroring cannot be
+    // ruled out, so this counts as possibly broadcast.
+    throw new SettleV2Error(`Broadcast failed: ${(err as Error).message}`, true);
+  }
+
+  let receipt: ethers.TransactionReceipt | null;
+  try {
+    receipt = await tx.wait();
+  } catch (err) {
+    throw new SettleV2Error(`Could not confirm tx ${tx.hash}: ${(err as Error).message}`, true);
+  }
 
   if (!receipt || receipt.status !== 1) {
-    throw new Error(`Authorization transfer reverted (tx ${tx.hash})`);
+    // A mined revert moved no tokens, but it was broadcast and paid for.
+    throw new SettleV2Error(`Authorization transfer reverted (tx ${tx.hash})`, true);
   }
 
   return { txHash: tx.hash, relayerAddress: relayer.address, confirmed: true };

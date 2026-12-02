@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { verifyToken } from '@/lib/auth/jwt';
 import { getJwtSecret } from '@/lib/secrets';
 import { getStripe } from '@/lib/server/optional-deps';
+import { resolveBusinessScope } from '@/lib/auth/tenant-scope';
 
 /**
  * GET /api/stripe/balance
@@ -63,6 +64,18 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey);
+
+    // The token proves who the caller is, not which business they may read.
+    // `business_id` came straight from the query string and was used with the
+    // service-role client, so any signed-in merchant could read any other
+    // business's Stripe balance and payout status by naming its id.
+    const tenant = await resolveBusinessScope(supabase, merchantId, businessId, 'business.read');
+    if (!tenant.ok) {
+      return NextResponse.json(
+        { success: false, error: tenant.error },
+        { status: tenant.status }
+      );
+    }
 
     // Get business's Stripe account
     const { data: stripeAccount, error: accountError } = await supabase

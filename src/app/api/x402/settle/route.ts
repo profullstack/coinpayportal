@@ -38,7 +38,8 @@ import { splitTieredPayment } from '@/lib/payments/fees';
 import { resolveScopedKey, scopesSatisfy } from '@/lib/auth/scoped-keys';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { addressesEqual } from '@/lib/x402/address';
-import { evmChainId, isV2Payment } from '@/lib/x402/v2';
+import { evmChainId, isV2Payment, v2AuthorizationDigest } from '@/lib/x402/v2';
+import { findV2SettlementAsset, unsupportedV2AssetError } from '@/lib/x402/v2-assets';
 import { EVM_NETWORKS, checkSchemeForNetwork } from '@/lib/x402/networks';
 import { verifyNanoBlock } from '@/lib/x402/nano';
 import { x402ReplayKey, canonicalTxHash, solanaSettlementAsset } from '@/lib/x402/replay';
@@ -46,7 +47,8 @@ import { sanitizeX402Metadata } from '@/lib/x402/metadata';
 import { SOLANA_MAX_TX_VERSION, isTransientSolanaRpcError } from '@/lib/blockchain/solana-rpc';
 import {
   authoriseAgentSpend,
-  recordAgentSpend,
+  confirmAgentSpend,
+  releaseAgentSpend,
   type AgentAuthorisation,
 } from '@/lib/agents/authorise';
 
@@ -529,6 +531,71 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // v2: settle exactly the authorization that was verified, nothing else.
+    //
+    // The ledger row is found by nonce, and a nonce is chosen by the payer, so
+    // finding a row proves only that SOME authorization with this nonce was
+    // verified. Without this check a request could present a different
+    // authorization under the same nonce (another payer, payee or amount) and
+    // the relayer would broadcast it while the ledger and the agent limits saw
+    // the verified one. /verify stored a digest of everything it checked; the
+    // authorization presented here must hash to the same digest.
+    if (isV2) {
+      const chainId = evmChainId(network);
+      const authorization = payment.payload.authorization;
+      const signature = payment.payload.signature;
+      if (!findV2SettlementAsset(chainId, verifiedPayment.asset)) {
+        return NextResponse.json(
+          { error: unsupportedV2AssetError(chainId, verifiedPayment.asset) },
+          { status: 400 }
+        );
+      }
+      if (!verifiedPayment.authorization_digest) {
+        return NextResponse.json(
+          {
+            error:
+              'This payment was verified without a settlement binding and cannot be settled. ' +
+              'Sign and verify a new authorization.',
+          },
+          { status: 409 }
+        );
+      }
+      const presented = chainId === null
+        ? null
+        : v2AuthorizationDigest({ chainId, asset: verifiedPayment.asset, authorization, signature });
+      const sameParties =
+        !!authorization &&
+        typeof authorization.from === 'string' &&
+        typeof authorization.to === 'string' &&
+        // EVM addresses are case-insensitive; the ledger keeps whatever case
+        // the proof used, so fold both sides.
+        authorization.from.toLowerCase() === String(verifiedPayment.from_address ?? '').toLowerCase() &&
+        authorization.to.toLowerCase() === String(verifiedPayment.to_address ?? '').toLowerCase() &&
+        (() => {
+          try {
+            return BigInt(String(authorization.value)) === BigInt(String(verifiedPayment.amount));
+          } catch {
+            return false;
+          }
+        })();
+      if (!presented || presented !== verifiedPayment.authorization_digest || !sameParties) {
+        return NextResponse.json(
+          { error: 'Authorization does not match the verified payment' },
+          { status: 400 }
+        );
+      }
+
+      // Our relayer pays the gas for every v2 settle, so each business gets
+      // an hourly broadcast quota on top of the per-minute route limit.
+      const relayQuota = await checkRateLimitAsync(keyData.business_id, 'x402_v2_relay');
+      if (!relayQuota.allowed) {
+        return NextResponse.json(
+          { error: 'Gas relay quota exceeded for this business; try again later' },
+          { status: 429 }
+        );
+      }
+    }
+
     // Claim the payment before any on-chain verification or capture. The two
     // status checks above are reads; without this, concurrent settle calls both
     // pass them and both capture.
@@ -607,13 +674,16 @@ export async function POST(request: NextRequest) {
           throw new Error('v2 settlement needs payload.authorization and payload.signature');
         }
 
-        // If the payer is a registered agent wallet, this is the last moment
-        // its spending limits can be enforced: nothing has moved yet, and the
-        // next line is the broadcast. Refusing here costs the payer nothing;
-        // refusing after it would be impossible.
+        // If the payer is an agent wallet THIS business registered, this is
+        // the last moment its spending limits can be enforced: nothing has
+        // moved yet, and the next line is the broadcast. The amount is the
+        // verified authorization's own value (bound by the digest check
+        // above), and the spend is reserved atomically before broadcasting so
+        // concurrent settles cannot jointly exceed a cap.
         agentCheck = await authoriseAgentSpend(supabase, {
+          businessId: keyData.business_id,
           payer: authorization.from,
-          amountUnits: expectedAmount,
+          amountUnits: BigInt(String(authorization.value)),
           network,
           nonce: authorization.nonce,
         });
@@ -644,12 +714,8 @@ export async function POST(request: NextRequest) {
         });
         result = { txHash: settled.txHash, confirmed: true };
 
-        // Only now, with the transfer broadcast, does the spend count against
-        // the agent's allowance. Recording it earlier would let a failed
-        // broadcast burn an allowance the agent never got to use.
-        if (agentCheck.agentId) {
-          await recordAgentSpend(supabase, agentCheck, result.txHash);
-        }
+        // The reservation becomes a confirmed spend now the transfer is mined.
+        await confirmAgentSpend(supabase, agentCheck, result.txHash);
       } else if (network === 'lightning') {
         // Lightning: funds already arrived at the merchant's node. Confirm our
         // own ledger says so rather than taking the payer's word.
@@ -701,6 +767,11 @@ export async function POST(request: NextRequest) {
         );
       }
     } catch (txError: any) {
+      // Give an agent's reservation back only when we know nothing reached the
+      // chain. A possibly-broadcast spend keeps its hold against the limits.
+      if (agentCheck?.reservationId && txError?.broadcast === false) {
+        await releaseAgentSpend(supabase, agentCheck);
+      }
       await supabase
         .from('x402_payments')
         .update({ status: 'settlement_failed', error: txError.message })

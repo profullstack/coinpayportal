@@ -570,6 +570,9 @@ async function verifyV2(
     asset: verified.asset,
     resource: expected.resource,
     raw_proof: redactProof(payment),
+    // What settlement must match exactly. Without it the row would bind only
+    // the nonce, and settle could be handed a different authorization.
+    authorization_digest: verified.authorizationDigest,
     status: 'verified',
     // Nothing is pending: an EIP-3009 signature is complete on its own. What
     // has not happened yet is settlement, which is a separate call.

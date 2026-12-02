@@ -506,9 +506,28 @@ describe('POST /api/x402/verify — v2 (EIP-3009) proofs', () => {
         network: 'eip155:8453',
         uniqueKey: NONCE,
         validBefore: '9999999999',
+        authorizationDigest: 'sha256:' + 'cd'.repeat(32),
       },
     });
     mockInsert.mockReturnValue({ error: null });
+  });
+
+  it('stores the digest settlement will be bound to (disclosure 2026-12-02, finding 1)', async () => {
+    await POST(makeRequest({ payment: v2Payment(), expected: fullExpectation() }));
+    expect(storedRow().authorization_digest).toBe('sha256:' + 'cd'.repeat(32));
+  });
+
+  it('refuses a non-USDC asset contract with the real verifier, recording nothing (finding 2)', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/x402/v2')>('@/lib/x402/v2');
+    mockVerifyExactEvmV2.mockImplementation(actual.verifyExactEvmV2);
+
+    const res = await POST(
+      makeRequest({ payment: v2Payment(), expected: fullExpectation({ asset: '0x' + 'ab'.repeat(20) }) }),
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/not a supported x402 v2 settlement asset/i);
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 
   it('verifies a v2 proof and answers with x402Version 2', async () => {
