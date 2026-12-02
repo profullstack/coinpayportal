@@ -129,6 +129,12 @@ export const RATE_LIMITS: Record<string, RateLimitConfig> = {
   // burn third-party API quota (Stripe) for free.
   'x402_verify': { limit: 60, windowSeconds: 60 },           // 60/min per business
   'x402_settle': { limit: 60, windowSeconds: 60 },           // 60/min per business
+  // x402 v2 settles are broadcast by OUR gas relayer, so each one spends the
+  // shared ETH/POL float. A separate, hourly quota per business keeps one
+  // integrator from draining it for everyone, on top of the per-minute cap.
+  'x402_v2_relay': { limit: 300, windowSeconds: 3600 },      // 300/hour per business
+  // Agent-wallet ownership challenges are single-use rows; cap minting them.
+  'agent_wallet_challenge': { limit: 20, windowSeconds: 60 }, // 20/min per business
   // Each swap quote costs two calls to the ChangeNOW third-party API, so an
   // unlimited anonymous endpoint is a quota-exhaustion lever against us.
   'swap_quote': { limit: 20, windowSeconds: 60 },            // 20/min per IP

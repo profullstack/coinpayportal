@@ -84,18 +84,25 @@ export const normaliseAddress = (address: string): string => {
 };
 
 /**
- * The agent registered for a payer address, or null when the address belongs to
- * nobody. A null is the ordinary case: most payers are not agents, and they are
- * not subject to any of this.
+ * The agent the settling business registered for a payer address, or null when
+ * it registered none. A null is the ordinary case: most payers are not agents,
+ * and they are not subject to any of this.
+ *
+ * Scoped to one business on purpose. Agent limits are that merchant's policy
+ * for payers settling with that merchant; a row another business created must
+ * never pause, cap or revoke a payer's settlements anywhere else. Without a
+ * business id there is nothing to look up.
  */
 export async function findAgentByAddress(
   supabase: SupabaseClient,
   address: string,
+  businessId: string,
 ): Promise<AgentWallet | null> {
-  if (!address) return null;
+  if (!address || !businessId) return null;
   const { data, error } = await supabase
     .from('agent_wallets')
     .select('*')
+    .eq('business_id', businessId)
     .eq('address', normaliseAddress(address))
     .maybeSingle();
 
@@ -138,32 +145,100 @@ export async function getSpending(
   return { lastHourUsd: sums[0], last24hUsd: sums[1], last7dUsd: sums[2], last30dUsd: sums[3], last90dUsd: sums[4], last365dUsd: sums[5], lifetimeUsd };
 }
 
+/** What `reserve_agent_spend` saw under its lock, and whether it reserved. */
+export interface SpendReservation {
+  found: boolean;
+  reserved: boolean;
+  spendId: string | null;
+  /** The database's refusal reason, when it refused. */
+  reason: string | null;
+  status: AgentStatus;
+  limits: AgentLimits;
+  spending: AgentSpending;
+}
+
+type Num = number | string | null | undefined;
+
 /**
- * Record a spend we allowed through. Called only after the broadcast succeeded:
- * a refused or failed settlement must not consume an agent's allowance.
+ * Reserve a spend atomically, before anything is broadcast.
  *
- * The nonce makes this idempotent. It is single-use on the token itself, so a
- * retried settle for a payment already broadcast collides with the unique index
- * and is dropped rather than counted twice. A conflict is therefore success,
- * not an error.
+ * The Postgres function locks the agent row, sums every spend (reserved ones
+ * included) and inserts a `reserved` row only when every limit still has room,
+ * all in one transaction. Concurrent settles for one agent therefore queue on
+ * the lock and each sees the reservations before it, so together they cannot
+ * exceed a cap that each would pass alone.
+ *
+ * Throws when the call itself fails; the caller refuses in that case.
  */
-export async function recordSpend(
+export async function reserveSpend(
   supabase: SupabaseClient,
-  spend: {
-    agentWalletId: string;
-    amountUsd: number;
-    network: string;
-    nonce?: string | null;
-    txHash?: string | null;
-  },
-): Promise<void> {
-  await supabase.from('agent_spends').insert({
-    agent_wallet_id: spend.agentWalletId,
-    amount_usd: spend.amountUsd,
-    network: spend.network,
-    nonce: spend.nonce ?? null,
-    tx_hash: spend.txHash ?? null,
+  spend: { agentWalletId: string; businessId: string; amountUsd: number; network: string; nonce?: string | null },
+): Promise<SpendReservation> {
+  const { data, error } = await supabase.rpc('reserve_agent_spend', {
+    p_agent_wallet_id: spend.agentWalletId,
+    p_business_id: spend.businessId,
+    p_amount_usd: spend.amountUsd,
+    p_network: spend.network,
+    p_nonce: spend.nonce ?? null,
   });
+  if (error || !data || typeof data !== 'object') {
+    throw new Error(`reserve_agent_spend failed: ${error?.message ?? 'no result'}`);
+  }
+  const r = data as {
+    found?: boolean;
+    reserved?: boolean;
+    spend_id?: string | null;
+    reason?: string | null;
+    status?: AgentStatus;
+    limits?: Record<string, Num>;
+    spending?: Record<string, Num>;
+  };
+  const l = r.limits ?? {};
+  const sp = r.spending ?? {};
+  const n = (v: Num) => toNumber(v ?? null);
+  return {
+    found: r.found === true,
+    reserved: r.reserved === true && typeof r.spend_id === 'string',
+    spendId: typeof r.spend_id === 'string' ? r.spend_id : null,
+    reason: r.reason ?? null,
+    status: (r.status ?? 'revoked') as AgentStatus,
+    limits: {
+      perPaymentUsd: n(l.per_payment),
+      hourlyUsd: n(l.hourly),
+      dailyUsd: n(l.daily),
+      weeklyUsd: n(l.weekly),
+      monthlyUsd: n(l.monthly),
+      quarterlyUsd: n(l.quarterly),
+      yearlyUsd: n(l.yearly),
+      totalUsd: n(l.total),
+    },
+    spending: {
+      lastHourUsd: n(sp.hour) ?? 0,
+      last24hUsd: n(sp.day) ?? 0,
+      last7dUsd: n(sp.week) ?? 0,
+      last30dUsd: n(sp.month) ?? 0,
+      last90dUsd: n(sp.quarter) ?? 0,
+      last365dUsd: n(sp.year) ?? 0,
+      lifetimeUsd: n(sp.lifetime) ?? 0,
+    },
+  };
+}
+
+/** Mark a reservation as a confirmed spend, once the transfer is mined. */
+export async function confirmSpend(
+  supabase: SupabaseClient,
+  spendId: string,
+  txHash: string | null,
+): Promise<void> {
+  await supabase.from('agent_spends').update({ status: 'settled', tx_hash: txHash }).eq('id', spendId);
+}
+
+/**
+ * Drop a reservation. Only for a settlement we KNOW broadcast nothing; a spend
+ * whose broadcast is uncertain stays reserved, which errs toward the limit.
+ */
+export async function releaseSpend(supabase: SupabaseClient, spendId: string): Promise<void> {
+  await supabase.from('agent_spends').delete().eq('id', spendId).eq('status', 'reserved');
 }
 
 /**

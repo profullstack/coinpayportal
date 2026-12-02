@@ -12,6 +12,7 @@ import {
   isV2Payment,
   evmChainId,
   verifyExactEvmV2,
+  v2AuthorizationDigest,
   TRANSFER_WITH_AUTHORIZATION_TYPES,
 } from './v2';
 import { TRANSFER_WITH_AUTHORIZATION_TYPES as SDK_TYPES } from '../../../packages/sdk/src/x402-v2.js';
@@ -252,5 +253,104 @@ describe('verifyExactEvmV2', () => {
     const result = await verifyExactEvmV2(payment, expected);
     expect(result.valid).toBe(false);
     expect(result.error).toMatch(/malformed signature/i);
+  });
+});
+
+describe('asset allowlist (security disclosure 2026-12-02, finding 2)', () => {
+  it('refuses a contract that is not canonical USDC before any RPC call', async () => {
+    const attackerToken = '0x' + 'ab'.repeat(20);
+    const result = await verifyExactEvmV2(await signedPayment(), { ...expected, asset: attackerToken });
+
+    expect(result.valid).toBe(false);
+    expect(result.error).toMatch(/not a supported x402 v2 settlement asset/i);
+    // The domain read is the only RPC this function makes; it never happened.
+    expect(mockResolvePermitDomain).not.toHaveBeenCalled();
+  });
+
+  it('refuses canonical USDC of a DIFFERENT chain', async () => {
+    const usdcEthereum = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+    const result = await verifyExactEvmV2(await signedPayment(), { ...expected, asset: usdcEthereum });
+
+    expect(result.valid).toBe(false);
+    expect(mockResolvePermitDomain).not.toHaveBeenCalled();
+  });
+
+  it('accepts canonical USDC in any letter case and records the checksummed address', async () => {
+    const result = await verifyExactEvmV2(await signedPayment(), { ...expected, asset: USDC_BASE.toLowerCase() });
+    expect(result.valid).toBe(true);
+    expect(result.payment?.asset).toBe(USDC_BASE);
+  });
+});
+
+describe('authorization digest (security disclosure 2026-12-02, finding 1)', () => {
+  it('a verified proof carries the digest of exactly what was verified', async () => {
+    const payment = await signedPayment();
+    const result = await verifyExactEvmV2(payment, expected);
+
+    expect(result.valid).toBe(true);
+    expect(result.payment?.authorizationDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(result.payment?.authorizationDigest).toBe(
+      v2AuthorizationDigest({
+        chainId: 8453,
+        asset: USDC_BASE,
+        authorization: payment.payload.authorization,
+        signature: payment.payload.signature,
+      }),
+    );
+  });
+
+  it('changes when any authorization field or the signature is substituted', async () => {
+    const payment = await signedPayment();
+    const base = {
+      chainId: 8453,
+      asset: USDC_BASE,
+      authorization: payment.payload.authorization,
+      signature: payment.payload.signature,
+    };
+    const original = v2AuthorizationDigest(base);
+    const other = await signedPayment({ value: '50000000000' });
+
+    for (const variant of [
+      { ...base, authorization: { ...base.authorization, value: '50000000000' } },
+      { ...base, authorization: { ...base.authorization, to: '0x' + '22'.repeat(20) } },
+      { ...base, authorization: { ...base.authorization, from: '0x' + '33'.repeat(20) } },
+      { ...base, authorization: { ...base.authorization, validBefore: '99999999999' } },
+      { ...base, authorization: { ...base.authorization, validAfter: '1' } },
+      { ...base, signature: other.payload.signature },
+      { ...base, chainId: 137 },
+      { ...base, asset: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359' },
+    ]) {
+      expect(v2AuthorizationDigest(variant)).not.toBe(original);
+    }
+  });
+
+  it('is stable across spellings of the same authorization', async () => {
+    const payment = await signedPayment();
+    const auth = payment.payload.authorization;
+    const sig = ethers.Signature.from(payment.payload.signature);
+    // Same signature with v as 0/1 instead of 27/28.
+    const compactV = sig.r + sig.s.slice(2) + (sig.v - 27).toString(16).padStart(2, '0');
+
+    const a = v2AuthorizationDigest({ chainId: 8453, asset: USDC_BASE, authorization: auth, signature: payment.payload.signature });
+    const b = v2AuthorizationDigest({
+      chainId: 8453,
+      asset: USDC_BASE.toLowerCase(),
+      authorization: { ...auth, from: auth.from.toLowerCase(), to: auth.to.toUpperCase().replace('0X', '0x'), value: '0x' + BigInt(auth.value).toString(16) },
+      signature: compactV,
+    });
+    expect(a).not.toBeNull();
+    expect(b).toBe(a);
+  });
+
+  it('is null for anything it cannot canonicalise', () => {
+    expect(v2AuthorizationDigest({ chainId: 8453, asset: USDC_BASE, authorization: null, signature: '0x' })).toBeNull();
+    expect(
+      v2AuthorizationDigest({
+        chainId: 8453,
+        asset: USDC_BASE,
+        authorization: authorization({ value: 'lots' }),
+        signature: '0x' + '00'.repeat(65),
+      }),
+    ).toBeNull();
   });
 });

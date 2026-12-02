@@ -87,6 +87,13 @@ vi.mock('@/lib/wallets/supported-coins', () => ({
   verifyBusinessAccess: (...args: any[]) => mockVerifyBusinessAccess(...args),
 }));
 
+// POST /nodes may attach the node to a business only through a wallet link;
+// an account-level link is checked against the linking merchant's access.
+const mockAuthorizeBusiness = vi.fn();
+vi.mock('@/lib/auth/authz', () => ({
+  authorizeBusiness: (...args: any[]) => mockAuthorizeBusiness(...args),
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: vi.fn(async () => ({ from: vi.fn(() => mockChain) })),
 }));
@@ -123,6 +130,9 @@ describe('Lightning Route Handlers', () => {
       context: { type: 'merchant', merchantId: 'm-1', email: 'm@example.com' },
     });
     mockVerifyBusinessAccess.mockResolvedValue({ ok: true });
+    mockAuthorizeBusiness.mockResolvedValue({ ok: false, status: 404, error: 'Business not found' });
+    // wallet_account_links lookup (only POST /nodes ends a query in .limit()).
+    mockChain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
   });
 
   // ────────────────────────────────────
@@ -184,6 +194,8 @@ describe('Lightning Route Handlers', () => {
     it('should provision node via LNbits on valid input', async () => {
       const { POST } = await import('./nodes/route');
 
+      // Mock: the wallet is linked to business b-1
+      mockChain.limit = vi.fn().mockResolvedValue({ data: [{ merchant_id: 'm-1', business_id: 'b-1' }], error: null });
       // Mock: no existing node
       mockChain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
       // Mock: wallet lookup
@@ -220,6 +232,66 @@ describe('Lightning Route Handlers', () => {
       expect(body.success).toBe(true);
       expect(body.data.node.status).toBe('active');
       expect(mockCreateUserWallet).toHaveBeenCalledWith('Test Wallet');
+      expect(mockChain.insert).toHaveBeenCalledWith(expect.objectContaining({ business_id: 'b-1' }));
+    });
+
+    it("refuses to attach the node to a business the wallet is not linked to", async () => {
+      const { POST } = await import('./nodes/route');
+      mockChain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
+      mockChain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+
+      const req = makeRequest('http://localhost:3000/api/lightning/nodes', {
+        method: 'POST',
+        body: JSON.stringify({ wallet_id: 'w-1', business_id: 'victim-biz' }),
+        headers: { 'content-type': 'application/json' },
+      });
+      const res = await POST(req);
+      const body = await res.json();
+
+      expect(res.status).toBe(403);
+      expect(body.success).toBe(false);
+      expect(mockCreateUserWallet).not.toHaveBeenCalled();
+      expect(mockChain.insert).not.toHaveBeenCalled();
+    });
+
+    it("refuses an account-level link whose merchant cannot manage that business", async () => {
+      const { POST } = await import('./nodes/route');
+      mockChain.limit = vi.fn().mockResolvedValue({ data: [{ merchant_id: 'm-1', business_id: null }], error: null });
+      mockAuthorizeBusiness.mockResolvedValue({ ok: false, status: 404, error: 'Business not found' });
+
+      const req = makeRequest('http://localhost:3000/api/lightning/nodes', {
+        method: 'POST',
+        body: JSON.stringify({ wallet_id: 'w-1', business_id: 'victim-biz' }),
+        headers: { 'content-type': 'application/json' },
+      });
+      const res = await POST(req);
+
+      expect(res.status).toBe(403);
+      expect(mockAuthorizeBusiness).toHaveBeenCalledWith(expect.anything(), 'm-1', 'victim-biz', 'wallet.manage');
+      expect(mockCreateUserWallet).not.toHaveBeenCalled();
+    });
+
+    it("accepts an account-level link whose merchant can manage that business", async () => {
+      const { POST } = await import('./nodes/route');
+      mockChain.limit = vi.fn().mockResolvedValue({ data: [{ merchant_id: 'm-1', business_id: null }], error: null });
+      mockAuthorizeBusiness.mockResolvedValue({ ok: true, role: 'owner' });
+      mockChain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      mockSingle.mockResolvedValueOnce({ data: { id: 'w-1', name: 'Test Wallet' }, error: null });
+      mockCreateUserWallet.mockResolvedValue({
+        id: 'lnbits-wallet-1', name: 'Test Wallet', adminkey: 'a', inkey: 'i', balance: 0,
+      });
+      mockChain.update = vi.fn().mockReturnValue(mockChain);
+      mockSingle.mockResolvedValueOnce({ data: { id: 'node-1', status: 'active', wallet_id: 'w-1' }, error: null });
+
+      const req = makeRequest('http://localhost:3000/api/lightning/nodes', {
+        method: 'POST',
+        body: JSON.stringify({ wallet_id: 'w-1', business_id: 'own-biz' }),
+        headers: { 'content-type': 'application/json' },
+      });
+      const res = await POST(req);
+
+      expect(res.status).toBe(201);
+      expect(mockChain.insert).toHaveBeenCalledWith(expect.objectContaining({ business_id: 'own-biz' }));
     });
   });
 

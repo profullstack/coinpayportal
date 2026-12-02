@@ -4,12 +4,40 @@ import { createClient } from '@supabase/supabase-js';
 import { walletSuccess, WalletErrors } from '@/lib/web-wallet/response';
 import { createUserWallet, waitForExtensions } from '@/lib/lightning/lnbits';
 import { authorizeWalletRequest } from '../wallet-auth';
+import { authorizeBusiness } from '@/lib/auth/authz';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error('Supabase not configured');
   return createClient(url, key);
+}
+
+/**
+ * A wallet may attach its Lightning node only to a business it is linked to:
+ * a link scoped to that business, or an account-level link whose merchant can
+ * manage the business's wallets. The wallet signature proves who holds the
+ * wallet, not which merchant's books the node belongs to.
+ */
+async function walletMayUseBusiness(
+  supabase: SupabaseClient,
+  walletId: string,
+  businessId: string
+): Promise<boolean> {
+  const { data: links } = await supabase
+    .from('wallet_account_links')
+    .select('merchant_id, business_id')
+    .eq('wallet_id', walletId)
+    .limit(100);
+  const rows = (links ?? []) as Array<{ merchant_id: string; business_id: string | null }>;
+  if (rows.some((link) => link.business_id === businessId)) return true;
+  for (const link of rows) {
+    if (link.business_id) continue;
+    const authz = await authorizeBusiness(supabase, link.merchant_id, businessId, 'wallet.manage');
+    if (authz.ok) return true;
+  }
+  return false;
 }
 
 /**
@@ -91,6 +119,19 @@ export async function POST(request: NextRequest) {
     const supabase = getSupabase();
     const authError = await authorizeWalletRequest(supabase, request, wallet_id, rawBody);
     if (authError) return authError;
+
+    // `business_id` was stored on the node as sent, so any wallet could file its
+    // node (and the offers that default to the node's business) under another
+    // merchant's business. It is optional; when given it must be one this
+    // wallet is linked to.
+    if (business_id !== undefined && business_id !== null && business_id !== '') {
+      if (typeof business_id !== 'string') {
+        return WalletErrors.badRequest('VALIDATION_ERROR', 'business_id must be a string');
+      }
+      if (!(await walletMayUseBusiness(supabase, wallet_id, business_id))) {
+        return WalletErrors.forbidden('This wallet is not linked to that business');
+      }
+    }
 
     // Check if node already exists for this wallet (idempotent)
     const { data: existing } = await supabase

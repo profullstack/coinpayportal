@@ -5,6 +5,13 @@ All notable changes to `@profullstack/coinpay` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-02
+
+### Added
+- `agents.challenge(address)` returns a one-time message the agent's address must sign, and
+  `agents.register(input, sign)` does challenge, sign and create in one call. Registering an EVM or
+  Solana agent wallet now requires `ownershipProof: { nonce, signature }`.
+
 ## [0.29.0] - 2026-10-29
 
 ### Added

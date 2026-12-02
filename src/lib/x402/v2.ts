@@ -13,7 +13,9 @@
  * facilitator broadcasts and pays the gas.
  */
 
+import { createHash } from 'node:crypto';
 import { ethers } from 'ethers';
+import { findV2SettlementAsset, unsupportedV2AssetError } from './v2-assets';
 
 /**
  * EIP-3009 `TransferWithAuthorization`.
@@ -112,7 +114,69 @@ export interface V2VerifyResult {
     /** The EIP-3009 nonce — this proof's single-use replay identity. */
     uniqueKey: string;
     validBefore: string;
+    /**
+     * SHA-256 over the canonical form of everything that was verified (chain,
+     * asset, every authorization field and the signature). Settlement refuses
+     * any authorization whose digest differs, so what is broadcast is exactly
+     * what was verified and nothing else.
+     */
+    authorizationDigest: string;
   };
+}
+
+/** Decimal string of an integer field, or null when it is not one. */
+function canonicalUint(value: unknown): string | null {
+  try {
+    const n = BigInt(String(value));
+    return n < 0n ? null : n.toString(10);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Canonical digest of a v2 authorization, as `sha256:<hex>`.
+ *
+ * Canonical means two spellings of the same authorization hash the same:
+ * addresses and the nonce are lowercased, integers are decimal, and the
+ * signature is re-serialised through ethers so a `v` of 0/1 and 27/28 agree.
+ * Returns null when any field cannot be canonicalised, which callers treat as
+ * "does not match".
+ */
+export function v2AuthorizationDigest(input: {
+  chainId: number;
+  asset: string;
+  authorization: Partial<V2Authorization> | null | undefined;
+  signature: string | null | undefined;
+}): string | null {
+  const auth = input.authorization;
+  if (!auth || !input.signature) return null;
+  const isAddr = (a: unknown): a is string => typeof a === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a);
+  if (!isAddr(input.asset) || !isAddr(auth.from) || !isAddr(auth.to)) return null;
+  if (typeof auth.nonce !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) return null;
+  const value = canonicalUint(auth.value);
+  const validAfter = canonicalUint(auth.validAfter);
+  const validBefore = canonicalUint(auth.validBefore);
+  if (value === null || validAfter === null || validBefore === null) return null;
+  let signature: string;
+  try {
+    signature = ethers.Signature.from(input.signature).serialized.toLowerCase();
+  } catch {
+    return null;
+  }
+  const canonical = [
+    'x402-v2-exact-evm',
+    String(input.chainId),
+    input.asset.toLowerCase(),
+    auth.from.toLowerCase(),
+    auth.to.toLowerCase(),
+    value,
+    validAfter,
+    validBefore,
+    auth.nonce.toLowerCase(),
+    signature,
+  ].join('|');
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 /** Parse a decimal or hex integer string, or return null. */
@@ -174,6 +238,14 @@ export async function verifyExactEvmV2(
     return { valid: false, error: 'Missing `expected.asset` — cannot resolve the token domain' };
   }
 
+  // Only the canonical USDC deployment for this chain. Checked before any RPC
+  // call: an arbitrary contract here is code our relayer would later execute
+  // and pay gas for, and a token nobody can price recorded as a payment.
+  const settlementAsset = findV2SettlementAsset(chainId, expected.asset);
+  if (!settlementAsset) {
+    return { valid: false, error: unsupportedV2AssetError(chainId, expected.asset) };
+  }
+
   // Time bounds. An expired authorization is worthless: the token itself will
   // reject it, so accepting one here would promise a settlement that cannot
   // happen.
@@ -216,7 +288,7 @@ export async function verifyExactEvmV2(
 
     const provider = new ethers.JsonRpcProvider(rpcUrl);
     const token = new ethers.Contract(
-      expected.asset,
+      settlementAsset.asset,
       [
         'function name() view returns (string)',
         'function version() view returns (string)',
@@ -236,7 +308,7 @@ export async function verifyExactEvmV2(
     return {
       valid: false,
       error:
-        `Token ${expected.asset} does not expose an EIP-712 domain, ` +
+        `Token ${settlementAsset.asset} does not expose an EIP-712 domain, ` +
         'so an EIP-3009 authorization against it cannot be verified',
     };
   }
@@ -253,18 +325,29 @@ export async function verifyExactEvmV2(
     return { valid: false, error: 'Invalid payment signature' };
   }
 
+  const authorizationDigest = v2AuthorizationDigest({
+    chainId,
+    asset: settlementAsset.asset,
+    authorization: auth,
+    signature,
+  });
+  if (!authorizationDigest) {
+    return { valid: false, error: 'v2 authorization has a malformed field' };
+  }
+
   return {
     valid: true,
     payment: {
       from: auth.from,
       to: auth.to,
-      amount: auth.value,
-      asset: expected.asset,
+      amount: BigInt(auth.value).toString(10),
+      asset: settlementAsset.asset,
       network: payment.network ?? `eip155:${chainId}`,
       // The nonce is the authorization's identity: the token rejects a second
       // use of it, so it is exactly the right replay key for our ledger too.
       uniqueKey: auth.nonce,
       validBefore: auth.validBefore,
+      authorizationDigest,
     },
   };
 }
