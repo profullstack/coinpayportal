@@ -6,6 +6,10 @@ import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { verifyToken } from '@/lib/auth/jwt';
 import { isApiKey, getBusinessByApiKey } from '@/lib/auth/apikey';
+import { merchantFromLiveAccessToken } from '@/lib/auth/oauth-bearer';
+
+/** CoinPay's own CLI (`coinpay login`, OAuth 2.1 public client). */
+export const FIRST_PARTY_CLI_CLIENT = 'coinpay-cli';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -27,6 +31,15 @@ export type GetAuthUserOptions = {
    * more (auth/passphrase requires the account password for every write).
    */
   allowApiKey?: boolean;
+  /**
+   * Also accept an OAuth access token issued to CoinPay's own CLI
+   * (client `coinpay-cli`) with the `merchant` scope, still live (not revoked).
+   * OFF by default. Tokens issued to any other app are refused even with the
+   * merchant scope: an app the merchant signed into must not be able to
+   * register more apps on their account. Used where the CLI needs to act as
+   * the merchant on account-level settings (listing and registering OAuth clients).
+   */
+  allowCliToken?: boolean;
 };
 
 /**
@@ -73,9 +86,17 @@ export async function getAuthUser(
     }
     const decoded = verifyToken(token, secret);
     if (decoded?.userId) return { id: decoded.userId };
-    console.warn('[OAuth Auth] JWT decoded but no userId found');
+    if (!options.allowCliToken) console.warn('[OAuth Auth] JWT decoded but no userId found');
   } catch (err) {
-    console.warn('[OAuth Auth] JWT verification failed:', err instanceof Error ? err.message : err);
+    if (!options.allowCliToken) console.warn('[OAuth Auth] JWT verification failed:', err instanceof Error ? err.message : err);
+  }
+
+  // 4. The CoinPay CLI's OAuth access token, where the route opted in.
+  if (options.allowCliToken) {
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const oauth = await merchantFromLiveAccessToken(token, supabase);
+    if (oauth && oauth.clientId === FIRST_PARTY_CLI_CLIENT) return { id: oauth.id };
   }
 
   return null;
