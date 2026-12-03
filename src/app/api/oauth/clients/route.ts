@@ -28,7 +28,8 @@ function getSupabase() {
 }
 
 export async function GET(request: NextRequest) {
-  const user = await getAuthUser(request);
+  // The CoinPay CLI may list and register clients as the merchant (`coinpay login`).
+  const user = await getAuthUser(request, { allowCliToken: true });
   if (!user) {
     return NextResponse.json(
       { success: false, error: 'Authentication required' },
@@ -61,7 +62,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const user = await getAuthUser(request);
+  // The CoinPay CLI may list and register clients as the merchant (`coinpay login`).
+  const user = await getAuthUser(request, { allowCliToken: true });
   if (!user) {
     return NextResponse.json(
       { success: false, error: 'Authentication required' },
