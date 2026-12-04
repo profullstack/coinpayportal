@@ -459,6 +459,7 @@ export async function createLinkToken(params: {
   /** Stable, non-PII id for the end user. The merchant id. */
   clientUserId: string;
   webhookUrl?: string;
+  statementUpdate?: { accessToken: string; from: string; through: string };
 }): Promise<{ linkToken: string; expiresAt: string }> {
   const config = getConfig();
   const response = await plaidPost<{ link_token: string; expiration: string }>(
@@ -477,8 +478,11 @@ export async function createLinkToken(params: {
       // this out means re-linking every account later to get it back. Plaid
       // bills liabilities separately, per account per month, so a deployment
       // that only wants cashflow can drop it via PLAID_PRODUCTS.
-      products: getProducts(),
-      ...(getProducts().includes('transactions') ? { transactions: { days_requested: getTransactionsDays() } } : {}),
+      ...(params.statementUpdate ? {
+        access_token: params.statementUpdate.accessToken, products: ['statements'],
+        statements: { start_date: params.statementUpdate.from, end_date: params.statementUpdate.through },
+      } : { products: getProducts().filter(p => p !== 'statements').length ? getProducts().filter(p => p !== 'statements') : ['transactions'] }),
+      ...(!params.statementUpdate && getProducts().includes('transactions') ? { transactions: { days_requested: getTransactionsDays() } } : {}),
       ...(getRedirectUri() ? { redirect_uri: getRedirectUri() } : {}),
       country_codes: getCountryCodes(),
       language: 'en',
@@ -543,4 +547,41 @@ export async function exchangePublicToken(publicToken: string): Promise<PlaidExc
  */
 export async function removePlaidItem(accessToken: string): Promise<void> {
   await plaidPost<Record<string, unknown>>('/item/remove', { access_token: accessToken });
+}
+
+export interface ListedStatement { statement_id: string; month: number; year: number }
+export function listPlaidStatements(access_token: string) {
+  return plaidPost<{ institution_name?: string; accounts: { account_id: string; account_type: string; statements: ListedStatement[] }[] }>(
+    '/statements/list', { access_token });
+}
+export function refreshPlaidStatements(access_token: string, start_date: string, end_date: string) {
+  return plaidPost('/statements/refresh', { access_token, start_date, end_date });
+}
+export class StatementSizeLimitError extends Error {}
+export async function downloadPlaidStatement(access_token: string, statement_id: string, limit: number) {
+  const c = getConfig();
+  const response = await fetch(c.host + '/statements/download', {
+    method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: c.clientId, secret: c.secret, access_token, statement_id }),
+  });
+  if (!response.ok || !response.body) throw new Error('Statement download unavailable');
+  const reader = response.body.getReader();
+  let size = 0;
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    const {value, done} = await reader.read(); if (done) break;
+    size += value.length;
+    if (size > limit) { await reader.cancel(); throw new StatementSizeLimitError('Statement exceeds the size limit'); }
+    chunks.push(value);
+  }
+  const bytes = Buffer.concat(chunks);
+  const { createHash } = await import('node:crypto');
+  const checksum = createHash('sha256').update(bytes);
+  const expected = response.headers.get('plaid-content-hash')?.trim();
+  const digest = checksum.digest();
+  if (!expected || (digest.toString('hex') !== expected.toLowerCase() && digest.toString('base64') !== expected)) {
+    throw new Error('Statement checksum did not match');
+  }
+  return bytes;
 }

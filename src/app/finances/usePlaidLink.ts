@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const PLAID_SCRIPT_SRC = 'https://cdn.plaid.com/link/v2/stable/link-initialize.js';
 
 interface PlaidHandler {
-  open: () => void;
+  open: (statementConnection?: string) => void;
   destroy: () => void;
 }
 
@@ -44,6 +44,7 @@ declare global {
  * comes back to PLAID_REDIRECT_URI with `oauth_state_id`; Link must then be
  * reopened with the same token. The token waits in sessionStorage meanwhile.
  */
+const PENDING_STATEMENTS = 'coinpay.plaid.statementConnection';
 const PENDING_TOKEN_KEY = 'coinpay.plaid.linkToken';
 
 /** Resolves once the Link script has defined `window.Plaid`. */
@@ -97,12 +98,12 @@ export interface UsePlaidLinkOptions {
    */
   authHeaders: (extra?: HeadersInit) => HeadersInit;
   /** Called after the connection has been stored server-side. */
-  onLinked: (institutionName: string | null) => void | Promise<void>;
+  onLinked: (institutionName: string | null, statementConsent?: boolean) => void | Promise<void>;
   onError: (message: string) => void;
 }
 
 export interface UsePlaidLink {
-  open: () => void;
+  open: (statementConnection?: string) => void;
   /** True from the moment the button is pressed until Link is on screen. */
   starting: boolean;
 }
@@ -128,29 +129,30 @@ export function usePlaidLink({ authHeaders, onLinked, onError }: UsePlaidLinkOpt
   }, []);
 
   const start = useCallback(
-    (plaid: PlaidGlobal, token: string, receivedRedirectUri?: string) => {
+    (plaid: PlaidGlobal, token: string, receivedRedirectUri?: string, statementConnection?: string) => {
       handlerRef.current?.destroy();
       handlerRef.current = plaid.create({
         token,
         ...(receivedRedirectUri ? { receivedRedirectUri } : {}),
         onSuccess: (publicToken, metadata) => {
           sessionStorage.removeItem(PENDING_TOKEN_KEY);
+          sessionStorage.removeItem(PENDING_STATEMENTS);
           void (async () => {
             try {
-              const res = await fetch('/api/finances/plaid/exchange', {
+              const res = await fetch(statementConnection ? '/api/finances/plaid/statements/'+encodeURIComponent(statementConnection) : '/api/finances/plaid/exchange', {
                 method: 'POST',
                 headers: authHeaders({ 'Content-Type': 'application/json' }),
-                body: JSON.stringify({
+                body: JSON.stringify(statementConnection ? {action:'enable'} : {
                   publicToken,
                   label: metadata?.institution?.name ?? undefined,
                 }),
               });
               const data = await res.json();
               if (!res.ok) {
-                onError(data.error || 'Could not finish the Plaid link.');
+                onError(typeof data.error === 'string' ? data.error : data.error?.message || 'Could not finish the Plaid link.');
                 return;
               }
-              await onLinked(data.connection?.label ?? null);
+              await onLinked(data.connection?.label ?? null, Boolean(statementConnection));
             } catch {
               onError('Network error finishing the Plaid link.');
             }
@@ -158,6 +160,7 @@ export function usePlaidLink({ authHeaders, onLinked, onError }: UsePlaidLinkOpt
         },
         onExit: (error) => {
           sessionStorage.removeItem(PENDING_TOKEN_KEY);
+          sessionStorage.removeItem(PENDING_STATEMENTS);
           // A plain cancel reports no error, and is not worth a message.
           if (error) onError(error.display_message || error.error_message || 'Plaid link cancelled.');
         },
@@ -182,13 +185,13 @@ export function usePlaidLink({ authHeaders, onLinked, onError }: UsePlaidLinkOpt
     url.searchParams.delete('oauth_state_id');
     window.history.replaceState(null, '', url.toString());
     loadPlaidScript()
-      .then((plaid) => start(plaid, token, received))
+      .then((plaid) => start(plaid, token, received, sessionStorage.getItem(PENDING_STATEMENTS) ?? undefined))
       .catch((err) => onError(err instanceof Error ? err.message : 'Could not reopen Plaid Link.'));
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const open = useCallback(() => {
+  const open = useCallback((statementConnection?: string) => {
     let cancelled = false;
     setStarting(true);
 
@@ -196,21 +199,24 @@ export function usePlaidLink({ authHeaders, onLinked, onError }: UsePlaidLinkOpt
       try {
         const [plaid, tokenResponse] = await Promise.all([
           loadPlaidScript(),
-          fetch('/api/finances/plaid/link-token', {
+          fetch(statementConnection ? '/api/finances/plaid/statements/'+encodeURIComponent(statementConnection) : '/api/finances/plaid/link-token', {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
+            ...(statementConnection ? { body: JSON.stringify({action:'link'}) } : {}),
           }),
         ]);
 
         const tokenData = await tokenResponse.json();
         if (!tokenResponse.ok) {
-          onError(tokenData.error || 'Could not start a Plaid link.');
+          onError(typeof tokenData.error === 'string' ? tokenData.error : tokenData.error?.message || 'Could not start a Plaid link.');
           return;
         }
         if (cancelled) return;
 
         sessionStorage.setItem(PENDING_TOKEN_KEY, tokenData.linkToken);
-        start(plaid, tokenData.linkToken);
+        if(statementConnection) sessionStorage.setItem(PENDING_STATEMENTS,statementConnection);
+        else sessionStorage.removeItem(PENDING_STATEMENTS);
+        start(plaid, tokenData.linkToken,undefined,statementConnection);
       } catch (err) {
         onError(err instanceof Error ? err.message : 'Could not open Plaid Link.');
       } finally {
@@ -223,5 +229,5 @@ export function usePlaidLink({ authHeaders, onLinked, onError }: UsePlaidLinkOpt
     };
   }, [authHeaders, onError, start]);
 
-  return { open: () => void open(), starting };
+  return { open: (id?:string) => void open(id), starting };
 }

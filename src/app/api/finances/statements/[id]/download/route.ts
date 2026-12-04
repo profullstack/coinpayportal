@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Content-SHA256': statement.content_hash,
-        'X-Provenance': 'user_supplied',
+        'X-Provenance': statement.provenance,
       },
     });
   } catch (err) {

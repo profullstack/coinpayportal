@@ -6,7 +6,7 @@ FROM node:24-bookworm-slim
 # headless Chromium for CoinPay cloud statement fetching (the cloud browser a
 # merchant signs in to their bank through; src/lib/finances/cloud-browser.ts).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tor ca-certificates tini gettext-base \
+    tor ca-certificates tini gettext-base poppler-utils util-linux \
     chromium fonts-liberation fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 ENV CHROME_PATH=/usr/bin/chromium

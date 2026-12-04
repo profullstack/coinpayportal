@@ -821,6 +821,11 @@ export async function runWorkerTick({
     result.errors.push(`statement schedule: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  if (!kinds && process.env.FINANCES_PLAID_STATEMENTS_ENABLED === 'true') {
+    try { await (await import('./statement-feed')).pollOneStatementFeed(); }
+    catch { result.errors.push('Issuer statement worker unavailable'); }
+  }
+
   while (result.claimed < maxJobs && Date.now() - startedAt < deadlineMs) {
     const { data, error } = await supabase.rpc('finance_claim_job', {
       p_worker: workerId,

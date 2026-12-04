@@ -306,7 +306,7 @@ export async function getConnection(
  * feed to another whose credential happened to be undecryptable. Failing is
  * the only safe answer.
  */
-async function getConnectionCredential(
+export async function getConnectionCredential(
   connectionId: string,
   merchantId: string,
 ): Promise<{

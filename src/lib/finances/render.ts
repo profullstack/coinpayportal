@@ -387,7 +387,7 @@ ${ds.totalsWithEstimates.map((t) => `<tr><td>${escapeHtml(t.currency)}</td><td c
 <h2>Posted ledger (${ds.posted.length})</h2>
 <table><thead><tr><th>Date</th><th>Account</th><th>Description</th><th>Category</th><th>Cur.</th><th class="num">Amount</th></tr></thead><tbody>${ledgerRows(ds.posted) || '<tr><td colspan="6">No posted transactions.</td></tr>'}</tbody></table>
 ${ds.report.includePending ? `<h2>Pending appendix (${ds.pending.length})</h2><div class="meta">Pending items are not included in any total above.</div><table><thead><tr><th>Date</th><th>Account</th><th>Description</th><th>Category</th><th>Cur.</th><th class="num">Amount</th></tr></thead><tbody>${ledgerRows(ds.pending) || '<tr><td colspan="6">No pending transactions.</td></tr>'}</tbody></table>` : ''}
-${ds.statements.length ? `<h2>Linked statements</h2><ul>${ds.statements.map((s) => `<li>${escapeHtml(s.institutionLabel ?? 'Imported bank statement')} — ${escapeHtml(s.periodStart)} to ${escapeHtml(s.periodEnd)} (user supplied, not verified)</li>`).join('')}</ul>` : ''}
+${ds.statements.length ? `<h2>Linked statements</h2><ul>${ds.statements.map((s) => `<li>${escapeHtml(s.institutionLabel ?? 'Imported bank statement')} — ${escapeHtml(s.periodStart)} to ${escapeHtml(s.periodEnd)} (see document source in the statement library)</li>`).join('')}</ul>` : ''}
 <h2>Notes</h2><ul>${ds.disclaimers.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>
 </body></html>`;
 }
