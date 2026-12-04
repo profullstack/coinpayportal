@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "institution": "Cedar Valley Demo CU",
+  "asOf": "2026-11-30T18:00:00Z",
+  "positions": [
+    {
+      "id": "checking",
+      "label": "Everyday checking",
+      "kind": "deposit",
+      "asset": "USD",
+      "network": null,
+      "balance": "1840.25"
+    },
+    {
+      "id": "savings",
+      "label": "Share savings",
+      "kind": "deposit",
+      "asset": "USD",
+      "network": null,
+      "balance": "6250.00"
+    },
+    {
+      "id": "btc",
+      "label": "Linked wallet",
+      "kind": "wallet",
+      "asset": "BTC",
+      "network": "Bitcoin",
+      "balance": "0.01840000"
+    }
+  ],
+  "activity": [
+    {
+      "positionId": "checking",
+      "description": "Grocery purchase",
+      "date": "2026-11-30T16:20:00Z",
+      "change": "-64.75"
+    },
+    {
+      "positionId": "savings",
+      "description": "Savings contribution",
+      "date": "2026-11-29T10:00:00Z",
+      "change": "125.00"
+    }
+  ]
+}

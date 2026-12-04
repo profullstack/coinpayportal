@@ -27,6 +27,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/security',
     '/blog',
     '/features',
+    '/solutions/digital-banking',
     '/businesses',
     '/clients',
   ].map((path) => ({
