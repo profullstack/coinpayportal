@@ -1,0 +1,6 @@
+# GitHub issue and pull request commenters may publish a CoinPay business invoice.
+# The payer handle identifies a mention. Payment still requires action by the payer.
+githubInvoices:
+  enabled: true
+  maxAmountUsd: 1000
+  repositoryHourlyCap: 20
