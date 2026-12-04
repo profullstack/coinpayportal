@@ -7,13 +7,8 @@ import { parseIsoDate, resolvePeriod, isValidTimeZone } from './periods';
 import { audit } from './audit';
 
 /**
- * The statement library: original PDFs the merchant uploads.
- *
- * What CoinPay knows about one of these files is exactly what the user said
- * about it — which account, which period, which institution — plus the
- * bytes. Nothing is extracted from the PDF into the ledger and nothing
- * about its issuer is verified; the provenance column says `user_supplied`
- * and every label calls it "Imported bank statement — user supplied".
+ * Imported and issuer-retrieved PDFs retain separate provenance. Filing an
+ * original never creates ledger postings or verifies a user-supplied identity.
  *
  * Before a file is accepted it is inspected: PDF magic, size, and a scan of
  * the raw and inflated streams for encryption and active content
@@ -139,7 +134,7 @@ export function toPublicStatement(s: FinanceStatementRow, reconciliation: Record
     id: s.id,
     accountId: s.account_id,
     institutionLabel: s.institution_label,
-    label: 'Imported bank statement — user supplied',
+    label: s.provenance === 'plaid_issuer' ? 'Bank statement retrieved through Plaid' : 'Imported bank statement — user supplied',
     cycle: s.cycle,
     periodStart: s.period_start,
     periodEnd: s.period_end,
@@ -169,6 +164,7 @@ export interface ImportStatementInput {
   merchantId: string;
   accountId: string;
   bytes: Buffer;
+  provenance?: 'plaid_issuer';
   originalFilename?: string | null;
   institutionLabel?: string | null;
   cycle?: 'monthly' | 'quarterly' | 'custom';
@@ -250,7 +246,7 @@ export async function importStatement(input: ImportStatementInput): Promise<{ st
       key_version: stored.keyVersion,
       scan_state: 'clean',
       scan_reason: inspection.pages !== null ? `inspected; ${inspection.pages} page object(s)` : 'inspected',
-      provenance: 'user_supplied',
+      provenance: input.provenance ?? 'user_supplied',
     })
     .select(STATEMENT_COLUMNS)
     .single();

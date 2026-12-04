@@ -152,6 +152,8 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
   // Whether this deployment offers Plaid alongside SimpleFIN. Server-decided:
   // Plaid bills per connected account, so the button appears only where the
   // deployment has opted in.
+  const [issuerEnabled,setIssuerEnabled]=useState(false);
+  const [feeds,setFeeds]=useState<Array<{connection_id:string;status:string}>>([]);
   const [plaidEnabled, setPlaidEnabled] = useState(false);
 
   const loadOverview = useCallback(async () => {
@@ -181,6 +183,8 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
       if (connectionsRes.ok) {
         const connectionsData = await connectionsRes.json();
         setConnections(connectionsData.connections ?? []);
+        setIssuerEnabled(connectionsData.issuerStatementsEnabled === true);
+        setFeeds(connectionsData.statementFeeds ?? []);
         setPlaidEnabled(connectionsData.plaidEnabled === true);
       }
     } catch {
@@ -298,11 +302,11 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
   };
 
   const handlePlaidLinked = useCallback(
-    async (institutionName: string | null) => {
+    async (institutionName: string | null, statementConsent?: boolean) => {
       setShowLink(false);
       setError(null);
       setNotice(
-        institutionName
+        statementConsent ? 'Statement access approved. Available issuer PDFs will appear in your library.' : institutionName
           ? `${institutionName} connected. Run a sync to pull balances.`
           : 'Connection linked. Run a sync to pull balances.',
       );
@@ -452,7 +456,7 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
       {showLink && (
         <section className="mb-8 rounded-lg border border-slate-700 bg-slate-900/50 p-6">
           <h2 className="text-lg font-semibold text-white mb-2">Link an institution</h2>
-          <PlaidOption enabled={plaidEnabled} starting={plaidStarting} onOpen={openPlaid} />
+          <PlaidOption enabled={plaidEnabled} starting={plaidStarting} onOpen={() => openPlaid()} />
           <p className="text-sm text-gray-400 mb-4">
             Paste a SimpleFIN setup token from{' '}
             <a
@@ -501,7 +505,7 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
             holds the bank connection. Access is read-only — nothing here can move money.
           </p>
 
-          <PlaidOption enabled={plaidEnabled} starting={plaidStarting} onOpen={openPlaid} />
+          <PlaidOption enabled={plaidEnabled} starting={plaidStarting} onOpen={() => openPlaid()} />
 
           {plaidEnabled && (
             <p className="text-sm text-gray-400 mb-4">
@@ -931,6 +935,24 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
             )}
           </section>
 
+          {issuerEnabled && connections.some(c=>c.provider==='plaid' && c.is_active) && <section className="mb-6 rounded-lg border border-slate-700 p-5">
+            <h2 className="text-lg text-white">Automatic issuer statements</h2>
+            <p className="my-2 text-sm text-gray-300">Approve PDF access at your bank. CoinPay collects up to two years of available deposit statements, then checks for new ones monthly. Plaid bills the deployment for the initial extraction and subsequent refreshes. Card PDFs can be imported from your issuer. Stop collection here anytime.</p>
+            {connections.filter(c=>c.provider==='plaid' && c.is_active).map(c=>{
+              const feed=feeds.find(f=>f.connection_id===c.id);
+              return <div key={c.id} className="my-2 flex flex-wrap items-center gap-3 text-sm text-gray-300">
+                <strong>{c.label || 'Linked bank'}</strong>
+                {feed && <span>{feed.status.replaceAll('_',' ')}</span>}
+                <button type="button" className="rounded border border-slate-600 px-3 py-1 text-white" disabled={plaidStarting} onClick={async()=>{
+                  if(!feed){openPlaid(c.id);return;}
+                  try {
+                    const r=await fetch('/api/finances/plaid/statements/'+c.id,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({action:'stop'})});
+                    if(!r.ok) throw Error(); await loadOverview();
+                  } catch {setError('Could not stop collection. Please retry.');}
+                }}>{feed?'Stop downloads':'Enable statement downloads'}</button>
+              </div>;
+            })}
+          </section>}
           <ReportsAndStatements
             accounts={accounts}
             connections={connections}

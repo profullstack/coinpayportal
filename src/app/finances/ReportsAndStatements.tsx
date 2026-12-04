@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StatementAdvisor } from './StatementAdvisor';
 import StatementFetchPanel from './StatementFetchPanel';
 import BankStatementLinks from './BankStatementLinks';
 
@@ -714,11 +715,12 @@ export default function ReportsAndStatements({ accounts, connections = [], authH
       <section ref={statementsRef} id="statements" className="mb-8 rounded-lg border border-slate-700 bg-slate-900/50 p-6 scroll-mt-24">
         <h2 className="text-lg font-semibold text-white">Statements</h2>
         <p className="text-xs text-gray-500">
-          Original PDFs you supply, kept privately beside the account and period you say they cover. Nothing is read out of them, and CoinPay does not verify their issuer.
+          Store original issuer PDFs and uploads beside each account. You can review extracted summary figures before sharing them for analysis.
         </p>
 
         <StatementFetchPanel authHeaders={authHeaders} refreshKey={statements.length} />
         <BankStatementLinks authHeaders={authHeaders} />
+        <StatementAdvisor statements={statements} accountName={accountName} authHeaders={authHeaders} />
 
         <div className="grid gap-3 md:grid-cols-4 mt-4">
           <label className="text-xs text-gray-400">
@@ -774,7 +776,7 @@ export default function ReportsAndStatements({ accounts, connections = [], authH
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm text-gray-100">
-                      {s.institutionLabel || 'Imported bank statement'} <span className="text-gray-500">· user supplied</span>
+                      {s.institutionLabel || 'Imported bank statement'} <span className="text-gray-500">· {s.label}</span>
                     </div>
                     <div className="text-xs text-gray-500">
                       {accountName(s.accountId)} · {s.periodStart} to {s.periodEnd} (exclusive) · {(s.bytes / 1024).toFixed(0)} KiB

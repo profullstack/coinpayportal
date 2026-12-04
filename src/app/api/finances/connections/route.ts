@@ -3,6 +3,7 @@ import { requireFinanceAccess } from '@/lib/finances/access';
 import { listConnections, createConnection } from '@/lib/finances/sync';
 import { hasVault, VaultMissingError } from '@/lib/vault/vault-service';
 import { claimSetupToken, redactAccessUrl, ClaimError, decodeSetupToken, assertAllowedProviderUrl } from '@/lib/finances/simplefin';
+import { feedStates, statementFeedsEnabled } from '@/lib/finances/statement-feed';
 import { isPlaidEnabled } from '@/lib/finances/provider';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { auditFinance, findReceipt } from '@/lib/finances/audit';
@@ -26,6 +27,8 @@ export async function GET(req: NextRequest) {
         // rather than from its own endpoint so the page cannot render a link
         // option in the moment before a second request answers.
         plaidEnabled: isPlaidEnabled(),
+        issuerStatementsEnabled: statementFeedsEnabled(),
+        statementFeeds: statementFeedsEnabled() ? await feedStates(guard.id) : [],
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );
