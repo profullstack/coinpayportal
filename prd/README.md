@@ -13,3 +13,4 @@ Status lives in each file's front-matter and is the source of truth:
 | --- | --- | --- | --- |
 | [0001](./0001-coinpay-lending-quickbooks-sync.md) | Add partner-funded CoinPay Lending, crypto funding rails, and QuickBooks sync | Draft | coinpay, lending, revenue-based-financing, simplefin, quickbooks, crypto, p2p, api, cli, mcp, pwa, postgresql |
 | [0002](./0002-coinpay-api-audit.md) | Integrate OpenAPI contract auditing into CoinPay | Draft | coinpay, openapi, api-audit, x402, cli, mcp, github, pwa |
+| [0003](./0003-institutional-digital-banking.md) | Add white-label digital banking for institutions and crypto holders | Draft | coinpay, digital-banking, credit-unions, crypto, simplefin, postgresql |

@@ -327,6 +327,15 @@ export function HomeContent() {
         </div>
       </section>
 
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" aria-labelledby="institutional-banking">
+        <div className="rounded-2xl border border-teal-400/30 bg-slate-900/60 p-8">
+          <p className="text-sm font-medium text-teal-300">For banks, credit unions and crypto teams</p>
+          <h2 id="institutional-banking" className="mt-2 text-2xl font-bold text-white">CoinPay Digital Banking</h2>
+          <p className="my-3 text-gray-300">Explore a member portal for deposit accounts and watch-only wallets, with an open-source backend you can run locally.</p>
+          <Link href="/solutions/digital-banking" className="font-semibold text-teal-300 underline">Try the read-only preview →</Link>
+        </div>
+      </section>
+
       {/* Supported Chains Section */}
       <section className="relative py-24 bg-slate-900/50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
