@@ -25,6 +25,7 @@ const nativeGitSource = z.object({
   provider: z.literal('c0mpute_git'),
   repository: z.string().regex(/^c0mpute-git:[0-9a-f]{64}$/),
   event_id: z.string().regex(/^[0-9a-f]{64}$/),
+  payer_ref: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
 const invoiceSource = z.discriminatedUnion('provider', [githubSource, nativeGitSource]);
 
