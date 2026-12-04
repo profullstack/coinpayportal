@@ -20,6 +20,15 @@ const githubSource = z
   })
   .strict();
 
+// A native Git repo and a signed request have opaque, domain-separated identifiers.
+const nativeGitSource = z.object({
+  provider: z.literal('c0mpute_git'),
+  repository: z.string().regex(/^c0mpute-git:[0-9a-f]{64}$/),
+  event_id: z.string().regex(/^[0-9a-f]{64}$/),
+  payer_ref: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
+const invoiceSource = z.discriminatedUnion('provider', [githubSource, nativeGitSource]);
+
 const nullableText = z.string().max(512).nullable().optional();
 const keyedRequest = z.object({
   client_id: z.string().uuid().nullable().optional(),
@@ -43,7 +52,7 @@ const keyedRequest = z.object({
   notes: z.string().max(5000).nullable().optional(),
   wallet_id: z.string().uuid().nullable().optional(),
   merchant_wallet_address: nullableText,
-  source_reference: githubSource.optional(),
+  source_reference: invoiceSource.optional(),
   source_rate_limit: z.number().int().min(1).max(1000).optional(),
   schedule: z
     .object({
@@ -81,13 +90,16 @@ export class InvoiceCreationError extends Error {
 
 export function creationIdentity(keyHeader: string | null, body: Record<string, unknown>) {
   const source =
-    body.source_reference === undefined ? undefined : githubSource.safeParse(body.source_reference);
+    body.source_reference === undefined ? undefined : invoiceSource.safeParse(body.source_reference);
   if (source && !source.success) {
     throw new InvoiceCreationError(
       400,
       'INVALID_SOURCE_REFERENCE',
-      'Invalid GitHub source reference'
+      'Invalid invoice source reference'
     );
+  }
+  if (source?.data?.provider === 'c0mpute_git' && keyHeader?.trim() !== 'c0mpute-git:' + source.data.event_id) {
+    throw new InvoiceCreationError(400, 'INVALID_IDEMPOTENCY_KEY', 'A native Git request requires its matching event key');
   }
   if (keyHeader === null) return { source: source?.data };
   const key = keyHeader.trim();

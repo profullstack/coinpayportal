@@ -76,3 +76,7 @@ privileges. It requires Docker and an already available `postgres:17-alpine`
 image. It uses no host ports, no external network, and an ephemeral tmpfs data
 directory; the container is removed afterward. Never point this test at a
 production database.
+
+## Native c0mpute Git
+
+An owner-operated c0mpute Git invoice worker can supply a second source type. Send `provider: "c0mpute_git"`, `repository: "c0mpute-git:<64 lowercase hex digest>"` , `event_id` and a repo-scoped `payer_ref` (each 64 lowercase hexadecimal characters). Use `Idempotency-Key: c0mpute-git:<event_id>`. A different or missing key is refused. The worker verifies the signed message locally before calling this endpoint. The API treats the source as audit metadata and still authenticates the business. Neither a repository name nor a payer's messaging address is needed by CoinPay. The existing per-business/repository rate window applies to the prefixed identifier without a schema change.
