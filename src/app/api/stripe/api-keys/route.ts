@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { verifyToken } from '@/lib/auth/jwt';
@@ -168,8 +169,8 @@ export async function POST(request: NextRequest) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
 
-    const keyId = key?.id || `rk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    const keySecret = key?.secret || `rk_live_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+    const keyId = key?.id || `rk_${Date.now()}_${randomBytes(6).toString('hex')}`;
+    const keySecret = key?.secret || `rk_live_${randomBytes(24).toString('hex')}`;
 
     await supabase.from('stripe_restricted_keys').insert({
       stripe_account_id: stripeAccountId,
