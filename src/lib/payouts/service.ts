@@ -10,6 +10,7 @@
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseClient = any;
+import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR, SANCTIONED_ADDRESS_CODE } from '@/lib/compliance/sanctioned-addresses';
 import {
   getProvider,
   getRpcUrl,
@@ -160,6 +161,10 @@ export async function createPayout(
   }
   if (!isPlausibleWalletAddress(input.recipient_wallet, cryptocurrency)) {
     return { success: false, error: `Invalid wallet address format for ${cryptocurrency}` };
+  }
+
+  if (isSanctionedAddress(input.recipient_wallet)) {
+    return { success: false, error: SANCTIONED_ADDRESS_ERROR, code: SANCTIONED_ADDRESS_CODE, httpStatus: 403 };
   }
 
   // ── Verify business exists ──

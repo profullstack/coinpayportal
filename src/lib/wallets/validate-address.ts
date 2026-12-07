@@ -1,4 +1,5 @@
 import { isValidPayoutAddress } from '../blockchain/address-format';
+import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR } from '../compliance/sanctioned-addresses';
 
 /**
  * Validate a merchant-supplied payout address.
@@ -39,6 +40,12 @@ export function validateWalletAddress(
 
   if (isValidPayoutAddress(trimmed, cryptocurrency) === false) {
     return { ok: false, error: `Invalid ${cryptocurrency} wallet address` };
+  }
+
+  // OFAC SDN screening: a sanctioned address may never be saved as a payout
+  // destination, on either wallet table.
+  if (isSanctionedAddress(trimmed)) {
+    return { ok: false, error: SANCTIONED_ADDRESS_ERROR };
   }
 
   return { ok: true, address: trimmed };

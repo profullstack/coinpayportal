@@ -1,4 +1,5 @@
 import { STRIPE_ENABLED, stripeGone } from '@/lib/stripe/archived';
+import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR, SANCTIONED_ADDRESS_CODE } from '@/lib/compliance/sanctioned-addresses';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -512,6 +513,13 @@ export async function POST(request: NextRequest) {
         // Never let the merchant leg be pointed at a platform fee wallet. That
         // would make the split indistinguishable from a fee payment and
         // corrupts reconciliation on both legs.
+        if (isSanctionedAddress(overrideAddress)) {
+          return NextResponse.json(
+            { success: false, error: SANCTIONED_ADDRESS_ERROR, code: SANCTIONED_ADDRESS_CODE },
+            { status: 403 }
+          );
+        }
+
         if (isPlatformFeeWallet(overrideAddress)) {
           return NextResponse.json(
             {
