@@ -19,6 +19,7 @@
  *    OR dispute → arbiter resolves → settled or refunded
  */
 
+import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR } from '@/lib/compliance/sanctioned-addresses';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
@@ -164,6 +165,12 @@ export async function createEscrow(
 
     if (isPlatformFeeWallet(address)) {
       return { success: false, error: `${field} may not be a platform wallet` };
+    }
+
+    // OFAC SDN screening: no escrow leg (payer, payee or arbiter) may be a
+    // sanctioned address.
+    if (isSanctionedAddress(address)) {
+      return { success: false, error: `${field}: ${SANCTIONED_ADDRESS_ERROR}` };
     }
   }
 
