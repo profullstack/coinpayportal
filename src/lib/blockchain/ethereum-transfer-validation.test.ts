@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   balance = vi.spyOn(ethers.JsonRpcProvider.prototype, 'getBalance').mockResolvedValue(ethers.parseEther('10'));
   vi.spyOn(ethers.JsonRpcProvider.prototype, 'getFeeData').mockResolvedValue(new ethers.FeeData(1_000_000_000n, null, null));
+  vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockResolvedValue('0x');
   vi.spyOn(ethers.JsonRpcProvider.prototype, 'send').mockRejectedValue(new Error('External RPC prohibited in unit test'));
   send = vi.spyOn(ethers.Wallet.prototype, 'sendTransaction').mockResolvedValue({
     hash: 'synthetic-hash', wait: vi.fn().mockResolvedValue({ status: 1 }),
@@ -83,5 +84,40 @@ describe('Ethereum native transfer validation before side effects', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenNthCalledWith(1, expect.objectContaining({ to: merchant, value: ethers.parseEther('0.99') }));
     expect(send).toHaveBeenNthCalledWith(2, expect.objectContaining({ to: fee, value: ethers.parseEther('0.01') }));
+  });
+});
+
+describe('Ethereum native transfer gas', () => {
+  const code = (value: string) => vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockResolvedValue(value);
+  const gas = () => vi.spyOn(ethers.JsonRpcProvider.prototype, 'estimateGas');
+
+  it('uses 21000 for a plain account, without an estimate', async () => {
+    const estimate = gas();
+    await provider.sendTransaction(from, merchant, '1', privateKey);
+    expect(estimate).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gasLimit: 21_000n }));
+  });
+
+  it('estimates for an EIP-7702 delegated account, which 21000 cannot pay', async () => {
+    code('0xef0100' + '44'.repeat(20));
+    gas().mockResolvedValue(21_220n);
+    await provider.sendTransaction(from, merchant, '1', privateKey);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gasLimit: 25_464n }));
+  });
+
+  it.each(['reverts', 'too costly'])('sends nothing when the recipient %s', async why => {
+    code('0x6000');
+    if (why === 'reverts') gas().mockRejectedValue(new Error('execution reverted'));
+    else gas().mockResolvedValue(5_000_000n);
+    await expect(provider.sendTransaction(from, merchant, '1', privateKey)).rejects.toThrow();
+    await expect(provider.sendSplitTransaction(from, [{ address: merchant, amount: '1' }], privateKey)).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('gives each split leg its own limit', async () => {
+    vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockImplementation(async a => (a === fee ? '0xef0100' + '44'.repeat(20) : '0x'));
+    gas().mockResolvedValue(30_000n);
+    await provider.sendSplitTransaction(from, [{ address: merchant, amount: '1' }, { address: fee, amount: '0.01' }], privateKey);
+    expect(send.mock.calls.map(c => (c[0] as { gasLimit: bigint }).gasLimit)).toEqual([21_000n, 36_000n]);
   });
 });

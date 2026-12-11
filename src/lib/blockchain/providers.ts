@@ -526,6 +526,9 @@ export class BitcoinProvider implements BlockchainProvider {
   }
 }
 
+/** Most gas a plain native transfer may spend on a recipient that runs code. */
+const MAX_NATIVE_TRANSFER_GAS = 100_000n;
+
 /**
  * Ethereum provider implementation
  */
@@ -594,6 +597,25 @@ export class EthereumProvider implements BlockchainProvider {
     }
   }
 
+  /**
+   * Gas for a native transfer to this recipient.
+   *
+   * 21000 is only right for an account with no code. A contract wallet, or an
+   * EOA delegated with EIP-7702, runs code on receipt; at 21000 the transfer is
+   * mined, runs out of gas and reverts. An estimate that fails means the
+   * transfer would revert, so it is refused here, before anything is broadcast.
+   */
+  protected async nativeTransferGasLimit(from: string, to: string, value: bigint): Promise<bigint> {
+    const code = await this.provider.getCode(to);
+    if (!code || code === '0x') return 21_000n;
+    const estimate = await this.provider.estimateGas({ from, to, value });
+    const limit = (estimate * 12n) / 10n;
+    if (limit > MAX_NATIVE_TRANSFER_GAS) {
+      throw new Error(`Recipient contract needs too much gas (${estimate}) to receive a transfer`);
+    }
+    return limit;
+  }
+
   async sendTransaction(
     from: string,
     to: string,
@@ -612,7 +634,11 @@ export class EthereumProvider implements BlockchainProvider {
       // Get current balance and gas price to calculate max sendable
       const balance = await this.provider.getBalance(wallet.address);
       const feeData = await this.provider.getFeeData();
-      const gasLimit = BigInt(21000); // Standard ETH transfer gas limit
+      const gasLimit = await this.nativeTransferGasLimit(
+        wallet.address,
+        destination,
+        valueToSend < balance ? valueToSend : balance
+      );
       const gasPrice = feeData.gasPrice || BigInt(20000000000); // 20 gwei fallback
       const gasCost = gasLimit * gasPrice;
       
@@ -686,10 +712,20 @@ export class EthereumProvider implements BlockchainProvider {
       // Get current balance and gas price
       const balance = await this.provider.getBalance(wallet.address);
       const feeData = await this.provider.getFeeData();
-      const gasLimit = BigInt(21000);
       const gasPrice = feeData.gasPrice || BigInt(20000000000);
-      const gasCostPerTx = gasLimit * gasPrice;
-      const totalGasCost = gasCostPerTx * BigInt(recipients.length);
+      // Every leg is estimated before the first is sent, so a recipient that
+      // cannot be paid refuses the whole split rather than half of it.
+      const gasLimits: bigint[] = [];
+      for (const recipient of transfers) {
+        gasLimits.push(
+          await this.nativeTransferGasLimit(
+            wallet.address,
+            recipient.address,
+            recipient.value < balance ? recipient.value : balance
+          )
+        );
+      }
+      const totalGasCost = gasLimits.reduce((sum, limit) => sum + limit * gasPrice, 0n);
       
       // Calculate total requested
       let totalRequested = BigInt(0);
@@ -713,7 +749,7 @@ export class EthereumProvider implements BlockchainProvider {
       
       const txHashes: string[] = [];
       
-      for (const recipient of transfers) {
+      for (const [i, recipient] of transfers.entries()) {
         let valueToSend = recipient.value;
         if (ratio < BigInt(1000000)) {
           valueToSend = (valueToSend * ratio) / BigInt(1000000);
@@ -723,7 +759,7 @@ export class EthereumProvider implements BlockchainProvider {
           const tx = await wallet.sendTransaction({
             to: recipient.address,
             value: valueToSend,
-            gasLimit,
+            gasLimit: gasLimits[i],
             gasPrice,
           });
           await tx.wait();
