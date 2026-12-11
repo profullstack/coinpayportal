@@ -1,5 +1,6 @@
 import { isValidPayoutAddress } from '../blockchain/address-format';
 import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR } from '../compliance/sanctioned-addresses';
+import { isRetiredAddress, RETIRED_ADDRESS_ERROR } from './retired-addresses';
 
 /**
  * Validate a merchant-supplied payout address.
@@ -46,6 +47,11 @@ export function validateWalletAddress(
   // destination, on either wallet table.
   if (isSanctionedAddress(trimmed)) {
     return { ok: false, error: SANCTIONED_ADDRESS_ERROR };
+  }
+
+  // CoinPay's own retired wallets (keys exposed or shredded).
+  if (isRetiredAddress(trimmed)) {
+    return { ok: false, error: RETIRED_ADDRESS_ERROR };
   }
 
   return { ok: true, address: trimmed };

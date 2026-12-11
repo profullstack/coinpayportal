@@ -129,7 +129,7 @@ export async function checkRelayerFloats(
             `The ${escapeHtml(network)} gas relayer pays the network fee for every token payment forwarded on that chain.`,
             `Relayer: <code>${escapeHtml(address)}</code><br>` +
               `Balance: ${escapeHtml(ethers.formatEther(balanceWei))} ${native}<br>` +
-              `Enough for ${RELAYER_WARN_SWEEPS} sweeps at current gas: ~${escapeHtml(ethers.formatEther(warnBelowWei))} ${native}`,
+              `Top up to at least ~${escapeHtml(ethers.formatEther(warnBelowWei))} ${native} (${RELAYER_WARN_SWEEPS} sweeps at current gas).`,
             `When it reaches zero, token payments on ${escapeHtml(network)} confirm but wait to forward until it is topped up.`,
           ]),
         });
@@ -159,7 +159,7 @@ export async function checkRelayerFloats(
           html: alertHtml([
             'The TRON gas relayer pays the energy for every USDT (TRC-20) payment forwarded on TRON.',
             `Relayer: <code>${escapeHtml(address)}</code><br>Balance: ${escapeHtml(trx)} TRX<br>` +
-              `Enough for ${RELAYER_WARN_SWEEPS} sweeps: ~${Number(warnBelowSun) / 1e6} TRX`,
+              `Top up to at least ~${Number(warnBelowSun) / 1e6} TRX (${RELAYER_WARN_SWEEPS} sweeps).`,
             'When it runs out, USDT payments on TRON confirm but wait to forward until it is topped up.',
           ]),
         });
@@ -186,7 +186,7 @@ export async function checkRelayerFloats(
         html: alertHtml([
           'The Solana fee payer pays the network fee, and the rent for a recipient\'s token account, on every USDC/USDT payment forwarded and every escrow settled on Solana.',
           `Fee payer: <code>${escapeHtml(address)}</code><br>Balance: ${escapeHtml(sol)} SOL<br>` +
-            `Enough for ${RELAYER_WARN_SWEEPS} forwards that each open two token accounts: ~${Number(warnBelowLamports) / 1e9} SOL`,
+            `Top up to at least ~${Number(warnBelowLamports) / 1e9} SOL (${RELAYER_WARN_SWEEPS} forwards that each open two token accounts).`,
           'When it runs out, those forwards fall back to the deposit address paying, which holds no SOL, so they wait until it is topped up.',
         ]),
       });

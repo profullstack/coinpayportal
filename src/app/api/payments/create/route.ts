@@ -1,5 +1,6 @@
 import { STRIPE_ENABLED, stripeGone } from '@/lib/stripe/archived';
 import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR, SANCTIONED_ADDRESS_CODE } from '@/lib/compliance/sanctioned-addresses';
+import { isRetiredAddress, RETIRED_ADDRESS_ERROR } from '@/lib/wallets/retired-addresses';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -517,6 +518,13 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             { success: false, error: SANCTIONED_ADDRESS_ERROR, code: SANCTIONED_ADDRESS_CODE },
             { status: 403 }
+          );
+        }
+
+        if (isRetiredAddress(overrideAddress)) {
+          return NextResponse.json(
+            { success: false, error: RETIRED_ADDRESS_ERROR },
+            { status: 400 }
           );
         }
 

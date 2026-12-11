@@ -43,6 +43,7 @@ import {
   RelayerUnderfundedError,
 } from './evm-gas';
 import { alertRelayerUnderfunded } from './relayer-health';
+import { isRetiredAddress } from './retired-addresses';
 import { getCommissionWallet, deriveSolanaFeePayer, deriveTronRelayerWallet, type SystemBlockchain } from './system-wallet';
 import { OperatorKeysLockedError, openPaymentAddressKey } from './operator-keys';
 import { forwardTronUsdtSplit } from '../tron/forward';
@@ -672,6 +673,19 @@ export async function forwardPaymentSecurely(
         error:
           `Payment ${paymentId} has no merchant payout address on its payment_addresses row. ` +
           `Set merchant_wallet to the merchant's ${addressData.cryptocurrency} address before forwarding.`,
+      };
+    }
+
+    // GUARD: never pay a retired CoinPay wallet (key exposed or shredded).
+    // Refusing before any broadcast leaves the funds at the deposit address,
+    // which we still control, until the row is repointed.
+    if (isRetiredAddress(addressData.merchant_wallet) || isRetiredAddress(addressData.commission_wallet)) {
+      console.error(`[SECURE] Payment ${paymentId} forwards to a retired wallet; refusing`);
+      return {
+        success: false,
+        error:
+          `Payment ${paymentId} would forward to a retired wallet whose key is no longer safe. ` +
+          `Repoint merchant_wallet on its payment_addresses row to a current address, then retry.`,
       };
     }
 
