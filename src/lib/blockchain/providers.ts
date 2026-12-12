@@ -75,6 +75,18 @@ interface UTXO {
 }
 
 /**
+ * Legacy gasPrice with headroom. Signing at the bare eth_gasPrice quote left a
+ * payout unmined on 2026-12-11 (quote 0.0544 gwei, base fee 0.056-0.08): the
+ * base fee can rise 12.5% a block, so a zero-headroom price falls below it and
+ * the request hangs on tx.wait() until nginx answers 503. +50% costs fractions
+ * of a cent at today's prices and clears several blocks of base-fee growth.
+ */
+export function paddedLegacyGasPrice(quoted: bigint | null | undefined): bigint {
+  const base = quoted && quoted > 0n ? quoted : 20_000_000_000n; // 20 gwei fallback
+  return base + (base + 1n) / 2n;
+}
+
+/**
  * Bitcoin provider implementation with transaction sending
  */
 export class BitcoinProvider implements BlockchainProvider {
@@ -639,7 +651,7 @@ export class EthereumProvider implements BlockchainProvider {
         destination,
         valueToSend < balance ? valueToSend : balance
       );
-      const gasPrice = feeData.gasPrice || BigInt(20000000000); // 20 gwei fallback
+      const gasPrice = paddedLegacyGasPrice(feeData.gasPrice);
       const gasCost = gasLimit * gasPrice;
       
       console.log(`[ETH] Balance: ${ethers.formatEther(balance)} ETH, requested: ${amount} ETH, gas cost: ${ethers.formatEther(gasCost)} ETH`);
@@ -712,7 +724,7 @@ export class EthereumProvider implements BlockchainProvider {
       // Get current balance and gas price
       const balance = await this.provider.getBalance(wallet.address);
       const feeData = await this.provider.getFeeData();
-      const gasPrice = feeData.gasPrice || BigInt(20000000000);
+      const gasPrice = paddedLegacyGasPrice(feeData.gasPrice);
       // Every leg is estimated before the first is sent, so a recipient that
       // cannot be paid refuses the whole split rather than half of it.
       const gasLimits: bigint[] = [];

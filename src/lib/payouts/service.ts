@@ -11,6 +11,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseClient = any;
 import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR, SANCTIONED_ADDRESS_CODE } from '@/lib/compliance/sanctioned-addresses';
+import { isRetiredAddress, RETIRED_ADDRESS_ERROR } from '@/lib/wallets/retired-addresses';
 import {
   getProvider,
   getRpcUrl,
@@ -165,6 +166,9 @@ export async function createPayout(
 
   if (isSanctionedAddress(input.recipient_wallet)) {
     return { success: false, error: SANCTIONED_ADDRESS_ERROR, code: SANCTIONED_ADDRESS_CODE, httpStatus: 403 };
+  }
+  if (isRetiredAddress(input.recipient_wallet)) {
+    return { success: false, error: RETIRED_ADDRESS_ERROR, httpStatus: 400 };
   }
 
   // ── Verify business exists ──

@@ -20,6 +20,7 @@
  */
 
 import { isSanctionedAddress, SANCTIONED_ADDRESS_ERROR } from '@/lib/compliance/sanctioned-addresses';
+import { isRetiredAddress, RETIRED_ADDRESS_ERROR } from '@/lib/wallets/retired-addresses';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes } from 'crypto';
 import { z } from 'zod';
@@ -171,6 +172,9 @@ export async function createEscrow(
     // sanctioned address.
     if (isSanctionedAddress(address)) {
       return { success: false, error: `${field}: ${SANCTIONED_ADDRESS_ERROR}` };
+    }
+    if (isRetiredAddress(address)) {
+      return { success: false, error: `${field}: ${RETIRED_ADDRESS_ERROR}` };
     }
   }
 
