@@ -21,7 +21,6 @@ import { claimOpsSlot, sendOpsAlert } from '@/lib/ops/alerts';
 import {
   PERMIT_GAS_LIMIT,
   TOKEN_TRANSFER_GAS_LIMIT,
-  currentGasPrice,
   type RelayerUnderfundedError,
 } from './evm-gas';
 import { Connection, PublicKey } from '@solana/web3.js';
@@ -52,6 +51,28 @@ function networkFor(chain: SystemBlockchain) {
 
 export function sweepCostWei(gasPrice: bigint): bigint {
   return (PERMIT_GAS_LIMIT + TOKEN_TRANSFER_GAS_LIMIT * 2n) * gasPrice;
+}
+
+/**
+ * The float below which we warn.
+ *
+ * Used to be ten sweeps priced at maxFeePerGas. That is a ceiling, not a cost:
+ * 2x base fee plus ethers' 1 gwei default tip whenever the RPC does not answer
+ * eth_maxPriorityFeePerGas. On 2026-12-13 it asked for 0.0048 ETH while
+ * Ethereum gas was 0.06 gwei, so a relayer holding 0.00337 ETH (~150 real
+ * sweeps) mailed "low" twice a day and was never spent.
+ *
+ * Now: ten sweeps at the price actually paid (eth_gasPrice, padded +50% like
+ * paddedLegacyGasPrice), but never less than one sweep at the ceiling, because
+ * a node refuses a tx whose gasLimit x maxFeePerGas the sender cannot cover.
+ */
+export function relayerWarnBelowWei(fee: { gasPrice: bigint | null; maxFeePerGas: bigint | null }): bigint {
+  const ceiling = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+  const quoted = fee.gasPrice ?? ceiling;
+  const expected = quoted + (quoted + 1n) / 2n;
+  const spend = sweepCostWei(expected) * RELAYER_WARN_SWEEPS;
+  const sendable = sweepCostWei(ceiling);
+  return spend > sendable ? spend : sendable;
 }
 
 function alertHtml(lines: string[]): string {
@@ -112,11 +133,11 @@ export async function checkRelayerFloats(
     try {
       const provider = new ethers.JsonRpcProvider(getRpcUrl(chain));
       const { address } = deriveGasRelayerWallet(chain);
-      const [balanceWei, gasPrice] = await Promise.all([
+      const [balanceWei, fee] = await Promise.all([
         provider.getBalance(address),
-        currentGasPrice(provider),
+        provider.getFeeData(),
       ]);
-      const warnBelowWei = sweepCostWei(gasPrice) * RELAYER_WARN_SWEEPS;
+      const warnBelowWei = relayerWarnBelowWei(fee);
       const low = balanceWei < warnBelowWei;
       floats.push({ network, address, balanceWei, warnBelowWei, low });
 
