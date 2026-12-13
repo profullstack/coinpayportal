@@ -599,3 +599,63 @@ export async function deleteGoalsDigest(client) {
 export async function sendGoalsDigestNow(client) {
   return call(client, '/finances/email-schedules/send-now?kind=goals_digest', { method: 'POST', body: '{}' });
 }
+
+const OFX_PATH = '/finances/ofx';
+const OFX_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Read a local regular statement file without exceeding the server limit. */
+export async function readOfxFile(path) {
+  if (typeof path !== 'string' || !/\.(ofx|qfx)$/i.test(path)) throw new Error('Choose a local .ofx or .qfx file.');
+  const { open } = await import('node:fs/promises');
+  const { O_RDONLY, O_NONBLOCK } = await import('node:fs').then(({ constants }) => constants);
+  const file = await open(path, O_RDONLY | O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size === 0 || stat.size > OFX_MAX_BYTES) {
+      throw new Error('Choose a regular statement file under 2 MiB.');
+    }
+    const buffer = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const result = await file.read(buffer, length, buffer.length - length, length);
+      if (result.bytesRead === 0) break;
+      length += result.bytesRead;
+    }
+    if (length !== stat.size) throw new Error('The statement file changed while reading. Try again.');
+    return buffer.subarray(0, length);
+  } finally {
+    await file.close();
+  }
+}
+
+export function previewOfx(client, bytes) {
+  return call(client, `${OFX_PATH}?action=preview`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-ofx' }, body: bytes,
+  });
+}
+
+function postOfx(client, body) {
+  return call(client, OFX_PATH, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function mapOfxAccounts(client, { id, reviewToken, mapping }) {
+  return postOfx(client, { action: 'map', id, reviewToken, mapping });
+}
+
+export function commitOfx(client, { id, reviewToken, decisions = {}, confirm = false }) {
+  if (confirm !== true) throw new Error('Confirm saving this statement import.');
+  return postOfx(client, { action: 'commit', id, reviewToken, decisions, confirm });
+}
+
+export function undoOfx(client, { id, confirm = false }) {
+  if (confirm !== true) throw new Error('Confirm undoing this statement import.');
+  return postOfx(client, { action: 'undo', id, confirm });
+}
+
+export function listOfxImports(client) {
+  return call(client, OFX_PATH);
+}
+
+export function exportOfx(client, { accountId, from, to }) {
+  return client.requestBinary(OFX_PATH + query({ action: 'export', accountId, from, to }));
+}

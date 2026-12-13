@@ -11,6 +11,7 @@
  */
 
 import { createInterface } from 'node:readline';
+import { writeFile } from 'node:fs/promises';
 
 import * as reports from './finances-reports.js';
 import { getFinanceSummary, listFinanceAccounts, listFinanceTransactions } from './finances.js';
@@ -26,6 +27,75 @@ const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'str
 
 /** Every tool: name, description, JSON schema, and a handler taking (args, ctx). */
 export const TOOLS = [
+  {
+    name: 'finance_ofx_preview',
+    description: 'Preview an OFX or QFX statement from a user-specified local path. Returns masked accounts, proposed rows and matching reasons.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    handler: async (args, { client }) => text(await reports.previewOfx(client, await reports.readOfxFile(args.path))),
+  },
+  {
+    name: 'finance_ofx_map',
+    description: 'Check matches for a preview against the selected same-currency ledger accounts. Mapping keys come from the preview; values are ledger account IDs or "new".',
+    inputSchema: {
+      type: 'object', properties: {
+        id: { type: 'string' }, reviewToken: { type: 'string' },
+        mapping: { type: 'object', additionalProperties: { type: 'string' }, maxProperties: 32 },
+      }, required: ['id', 'reviewToken', 'mapping'], additionalProperties: false,
+    },
+    handler: async (args, { client }) => text(await reports.mapOfxAccounts(client, args)),
+  },
+  {
+    name: 'finance_ofx_commit',
+    description: 'Save the reviewed statement after the user confirms. Supply each uncertain row number with "import" or "skip".',
+    inputSchema: {
+      type: 'object', properties: {
+        id: { type: 'string' }, reviewToken: { type: 'string' },
+        decisions: { type: 'object', additionalProperties: { enum: ['import', 'skip'] }, maxProperties: 5000 },
+        confirm: { type: 'boolean', const: true },
+      }, required: ['id', 'reviewToken', 'confirm'], additionalProperties: false,
+    },
+    handler: async (args, { client }) => {
+      try {
+        return text(await reports.commitOfx(client, args));
+      } catch (error) {
+        if (error?.response?.preview) return { ...text(error.response), isError: true };
+        throw error;
+      }
+    },
+  },
+  {
+    name: 'finance_ofx_imports',
+    description: 'List recent saved statement imports and their undo status.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    handler: async (_args, { client }) => text(await reports.listOfxImports(client)),
+  },
+  {
+    name: 'finance_ofx_undo',
+    description: 'Undo an import after the user confirms. Changed or linked later entries are kept.',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' }, confirm: { type: 'boolean', const: true } },
+      required: ['id', 'confirm'], additionalProperties: false,
+    },
+    handler: async (args, { client }) => text(await reports.undoOfx(client, args)),
+  },
+  {
+    name: 'finance_ofx_export',
+    description: 'Export a bank or card account over an inclusive date range to a new local OFX file. The output path must end with .ofx.',
+    inputSchema: {
+      type: 'object', properties: {
+        accountId: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, output: { type: 'string' },
+        confirm: { type: 'boolean', const: true },
+      }, required: ['accountId', 'from', 'to', 'output', 'confirm'], additionalProperties: false,
+    },
+    handler: async (args, { client }) => {
+      if (args.confirm !== true || typeof args.output !== 'string' || !/\.ofx$/i.test(args.output)) {
+        throw new Error('Confirm the export and choose a new .ofx output file.');
+      }
+      const file = await reports.exportOfx(client, args);
+      await writeFile(args.output, file.bytes, { mode: 0o600, flag: 'wx' });
+      return text({ output: args.output, bytes: file.bytes.length });
+    },
+  },
   {
     name: 'finance_accounts',
     description: 'List the linked bank and card accounts (institution, name, kind, balance, id).',

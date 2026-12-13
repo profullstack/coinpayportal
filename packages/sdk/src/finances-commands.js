@@ -426,6 +426,59 @@ export async function runFinancesCommand(subcommand, args, flags, ctx) {
 
   try {
     switch (subcommand) {
+      case 'ofx': {
+        const [action, id] = args;
+        const reviewToken = flags['review-token'];
+        if (action === 'preview' || action === 'map') {
+          if (!id || (action === 'map' && typeof reviewToken !== 'string')) {
+            throw new CliExit(EXIT.INVALID, 'Use ofx preview <file> or ofx map <id> --review-token <token> --map <source-key>=<account-id>');
+          }
+          const pairs = listFlag(flags.map).map((entry) => entry.split('='));
+          if (pairs.some((pair) => pair.length !== 2 || !pair[0] || !pair[1])) {
+            throw new CliExit(EXIT.INVALID, 'Use --map <source-key>=<account-id> or <source-key>=new.');
+          }
+          const preview = action === 'preview' ? await api.previewOfx(client, await api.readOfxFile(id))
+            : await api.mapOfxAccounts(client, { id, reviewToken, mapping: Object.fromEntries(pairs) });
+          emit(preview, JSON.stringify(preview, null, 2));
+          return EXIT.OK;
+        }
+        if (action === 'list') {
+          const result = await api.listOfxImports(client);
+          emit(result, result.batches.map((batch) =>
+            `${batch.id} · ${batch.committedAt} · ${batch.added} new · ${batch.corrected} corrected${batch.undoneAt ? ' · undone' : ''}`
+          ).join('\n') || 'No statement imports.');
+          return EXIT.OK;
+        }
+        if (action === 'commit') {
+          if (!id || typeof reviewToken !== 'string' || flags.yes !== true) {
+            throw new CliExit(EXIT.INVALID, 'Use ofx commit <id> --review-token <token> --yes [--decide 1=import,2=skip].');
+          }
+          const pairs = listFlag(flags.decide).map((entry) => entry.split('='));
+          if (pairs.some(([row, choice, extra]) => !/^[1-9]\d{0,3}$/.test(row) || !['import', 'skip'].includes(choice) || extra !== undefined)) {
+            throw new CliExit(EXIT.INVALID, 'Pass --decide with transaction numbers and import or skip.');
+          }
+          const result = await api.commitOfx(client, { id, reviewToken, decisions: Object.fromEntries(pairs), confirm: true });
+          emit(result, `Saved ${result.added} new, ${result.corrected} corrected and ${result.skipped} skipped or repeated transactions.`);
+          return EXIT.OK;
+        }
+        if (action === 'undo') {
+          if (!id || flags.yes !== true) throw new CliExit(EXIT.INVALID, 'Use ofx undo <id> --yes.');
+          const result = await api.undoOfx(client, { id, confirm: true });
+          emit(result, `Undid ${result.undone} transactions. Kept ${result.retained} changed or linked entries.`);
+          return EXIT.OK;
+        }
+        if (action === 'export') {
+          if (!id || typeof flags.from !== 'string' || typeof flags.to !== 'string' || typeof flags.output !== 'string') {
+            throw new CliExit(EXIT.INVALID, 'Use ofx export <account-id> --from YYYY-MM-DD --to YYYY-MM-DD --output <file.ofx>. Dates are inclusive.');
+          }
+          const file = await api.exportOfx(client, { accountId: id, from: flags.from, to: flags.to });
+          const output = writeDownload(flags.output, Buffer.from(file.bytes), { overwrite: flags.overwrite === true });
+          emit({ output, bytes: file.bytes.length }, `Wrote ${output} (${file.bytes.length} bytes)`);
+          return EXIT.OK;
+        }
+        throw new CliExit(EXIT.INVALID, 'Use coinpay finances ofx preview, map, commit, list, undo or export.');
+      }
+
       case 'connect': {
         const provider = typeof flags.provider === 'string' ? flags.provider : 'simplefin';
         if (provider !== 'simplefin') throw new CliExit(EXIT.INVALID, 'Only --provider simplefin can be connected from the CLI; Plaid links in the browser');
@@ -1197,9 +1250,10 @@ export async function runFinancesCommand(subcommand, args, flags, ctx) {
     const code = exitCodeFor(err);
     const detail = err && err.code ? ` (${err.code})` : '';
     errOut(`${err && err.message ? err.message : String(err)}${detail}`);
-    if (json) out(JSON.stringify({ error: { code: err && err.code ? err.code : 'error', message: err && err.message ? err.message : String(err) } }));
+    if (err?.response?.preview) out(JSON.stringify(err.response));
+    else if (json) out(JSON.stringify({ error: { code: err && err.code ? err.code : 'error', message: err && err.message ? err.message : String(err) } }));
     return code;
   }
 }
 
-export const EXTENDED_SUBCOMMANDS = ['connect', 'disconnect', 'consent', 'backfill', 'jobs', 'coverage', 'report', 'reports', 'statements', 'books', 'pnl', 'profit-loss', 'payloads', 'digest', 'due', 'due-soon', 'recurring', 'due-day', 'daily', 'costs', 'goals', 'goal'];
+export const EXTENDED_SUBCOMMANDS = ['ofx', 'connect', 'disconnect', 'consent', 'backfill', 'jobs', 'coverage', 'report', 'reports', 'statements', 'books', 'pnl', 'profit-loss', 'payloads', 'digest', 'due', 'due-soon', 'recurring', 'due-day', 'daily', 'costs', 'goals', 'goal'];

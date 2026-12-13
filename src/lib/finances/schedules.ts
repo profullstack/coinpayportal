@@ -293,7 +293,7 @@ export async function sendDigest(schedule: EmailScheduleRow, now: Date = new Dat
   }
 
   const bounded = resolveBooksSelection({ from, to: today, timezone: schedule.timezone, scope: schedule.scope });
-  const summary = await booksSummary(schedule.merchant_id, { start: bounded.start, end: bounded.effectiveEnd, scope: schedule.scope });
+  const summary = await booksSummary(schedule.merchant_id, { start: bounded.start, end: bounded.effectiveEnd, timezone: bounded.timezone, scope: schedule.scope });
   const extras: EmailAttachment[] = [];
   for (const format of schedule.formats) {
     const file = await renderBooksFormat(summary, format, { timezone: bounded.timezone, periodLabel: bounded.label });

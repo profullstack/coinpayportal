@@ -535,3 +535,50 @@ export function getGoalsDigest(client: CoinPayClient): Promise<(WeeklyDigest & {
 export function setGoalsDigest(client: CoinPayClient, opts?: { cadence?: GoalPeriod; hour?: number; timezone?: string; recipients?: string[]; active?: boolean }): Promise<WeeklyDigest & { cadence?: GoalPeriod }>;
 export function deleteGoalsDigest(client: CoinPayClient): Promise<{ success: boolean }>;
 export function sendGoalsDigestNow(client: CoinPayClient): Promise<{ sent: string[]; failed: Array<{ to: string; error: string }>; goals: number; period: GoalPeriod }>;
+
+export interface OfxPreview {
+  id: string;
+  reviewToken: string;
+  warnings: string[];
+  accounts: Array<{
+    key: string;
+    accountId: string | null;
+    matched: boolean;
+    label: string;
+    currency: string;
+    start: string | null;
+    end: string | null;
+    balance: string | null;
+    balanceDate: string | null;
+    balanceNote: string | null;
+    moneyIn: string;
+    moneyOut: string;
+    newCount: number;
+    repeatedCount: number;
+    uncertainCount: number;
+    rows: Array<{
+      number: number; date: string; amount: string; payee: string; reason: string;
+      state: 'new' | 'repeated' | 'uncertain';
+      skipOnly: boolean;
+      candidates: Array<{ id: string; date: string; amount: string; payee: string; reason: string }>;
+    }>;
+  }>;
+}
+export interface OfxImportResult { id: string; added: number; corrected: number; skipped: number }
+export function readOfxFile(path: string): Promise<Uint8Array>;
+export function previewOfx(client: CoinPayClient, bytes: Uint8Array): Promise<OfxPreview>;
+export function mapOfxAccounts(client: CoinPayClient, input: {
+  id: string; reviewToken: string; mapping: Record<string, string>;
+}): Promise<OfxPreview>;
+export function commitOfx(client: CoinPayClient, input: {
+  id: string; reviewToken: string; decisions?: Record<number, 'import' | 'skip'>; confirm: true;
+}): Promise<OfxImportResult>;
+export function undoOfx(client: CoinPayClient, input: {
+  id: string; confirm: true;
+}): Promise<{ id: string; undone: number; retained: number }>;
+export function listOfxImports(client: CoinPayClient): Promise<{
+  batches: Array<OfxImportResult & { committedAt: string; undoneAt: string | null }>;
+}>;
+export function exportOfx(client: CoinPayClient, input: {
+  accountId: string; from: string; to: string;
+}): Promise<{ bytes: Uint8Array; contentType: string; filename: string | null }>;

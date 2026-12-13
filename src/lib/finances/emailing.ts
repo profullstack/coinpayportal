@@ -336,7 +336,7 @@ export async function sendBooksEmail(input: {
   const formats = (input.formats?.length ? input.formats : ['pdf', 'csv']).filter((f) => ['pdf', 'csv', 'html', 'json'].includes(f));
   if (formats.length === 0) throw new EmailingError('invalid_request', 'formats must be among pdf, csv, html, json', 400);
   const bounded = resolveBooksSelection(input.selection);
-  const summary = await booksSummary(input.merchantId, { start: bounded.start, end: bounded.effectiveEnd, scope: input.selection.scope });
+  const summary = await booksSummary(input.merchantId, { start: bounded.start, end: bounded.effectiveEnd, timezone: bounded.timezone, scope: input.selection.scope });
 
   const link = await createShareLink({
     merchantId: input.merchantId,

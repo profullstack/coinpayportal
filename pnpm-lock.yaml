@@ -216,6 +216,9 @@ importers:
       sanitize-html:
         specifier: ^2.18.1
         version: 2.18.1
+      saxes:
+        specifier: ^6.0.0
+        version: 6.0.0
       stripe:
         specifier: ^23.0.1
         version: 23.0.1(@types/node@24.19.2)

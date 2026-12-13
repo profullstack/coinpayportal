@@ -1,6 +1,7 @@
 import 'server-only';
 import { getSupabaseAdmin } from '../supabase/server';
 import { effectiveKind, isLiabilityKind, type AccountKind } from './classify';
+import { INTERNAL_CATEGORIES } from './report-summary';
 import {
   buildPosition,
   effectiveScope,
@@ -509,6 +510,7 @@ export async function getSummary(
       if (amount >= 0) moneyIn += amount;
       else moneyOut += -amount;
 
+      if (INTERNAL_CATEGORIES.has(row.category ?? '')) continue;
       const key = row.category ?? '__uncategorised__';
       const entry =
         categoryTotals.get(key) ??
