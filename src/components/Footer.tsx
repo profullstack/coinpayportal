@@ -6,6 +6,7 @@ const PRODUCTWATCH_EMBED =
 const links = [
   { label: 'Docs', href: '/docs' },
   { label: 'API', href: '/docs#api' },
+  { label: 'Finance', href: '/finance' },
   { label: 'Pricing', href: '/#pricing' },
   { label: 'About', href: '/about' },
   { label: 'Contact', href: '/contact' },

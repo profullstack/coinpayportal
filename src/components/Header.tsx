@@ -125,6 +125,7 @@ export default function Header() {
     '/web-wallet',
     '/docs',
     '/blog',
+    '/finance',
     '/pricing',
     '/did',
     '/remittance',
@@ -144,6 +145,7 @@ export default function Header() {
     { name: 'API', href: '/docs', primary: true },
     // Quoting needs no account, so this sits in the public nav rather than
     // behind the dashboard.
+    { name: 'Finance', href: '/finance' },
     { name: 'Remittance', href: '/remittance' },
     { name: 'Blog', href: '/blog' },
     { name: 'DID', href: '/did' },

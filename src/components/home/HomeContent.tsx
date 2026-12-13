@@ -744,6 +744,14 @@ coinpay escrow release <id> --token esc_abc...`}
       </section>
 
       {/* Pricing Preview */}
+      <section className="relative mx-auto max-w-6xl px-5 py-12">
+        <Link href="/finance" className="block rounded-3xl border border-emerald-300/30 bg-emerald-950/40 p-8 hover:border-emerald-300">
+          <p className="font-semibold text-emerald-300">CoinPay Finance</p>
+          <h2 className="my-3 text-3xl font-bold text-white">Where did your money go this month?</h2>
+          <p className="text-slate-200">Explore a sample month of bank and card spending. No sign-in required →</p>
+        </Link>
+      </section>
+
       <section className="relative py-24 bg-slate-900/50" id="pricing">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
