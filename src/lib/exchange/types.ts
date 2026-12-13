@@ -13,7 +13,7 @@
 /** CoinPay asset symbol, e.g. "BTC", "USDC_BASE". See assets.ts. */
 export type ExchangeAsset = string;
 
-export type ExchangeProviderId = 'thorchain' | 'changenow';
+export type ExchangeProviderId = 'thorchain' | 'changenow' | 'near_intents';
 
 export type ExchangeRail = 'crypto_crypto' | 'fiat_crypto' | 'crypto_fiat';
 

@@ -132,3 +132,17 @@ legal project.
 - A CoinPay fee engine (deliberately not hard-coded before legal review).
 - Wallet UI (SwapForm still calls the legacy `/api/swap/*` ChangeNOW routes),
   plus SDK, CLI and MCP surfaces.
+
+## NEAR Intents beta
+
+The router compares 1Click with other providers for ETH, SOL and native USDC on Ethereum, Solana, Base and Polygon. For an accepted near_intents quote supply both destinationAddress and refundAddress. Only simple transfers are supported. The wallet signs the send. The provider temporarily handles deposits and may collect fees. Never send to an expired quote.
+
+The public estimator at /near calls POST /api/intents/quote. Example request body
+
+```json
+{"action":"preview","from":"ETH","to":"USDC_BASE","amount":"100"}
+```
+
+For hosted checkout use paymentId instead of to and amount. The payer reviews the preview, then requests action "deposit" with paymentId, from, refundAddress and maxAmountIn (decimal string from preview). Only use the returned amountIn and deposit on the indicated network before expiresAt (Unix milliseconds). Request action "status" with the same paymentId, from and deposit for provider progress. Keep the deposit reference for support. Never treat swap success as invoice settlement. Only fulfill against the existing CoinPay payment confirmation. If a transfer was sent, do not retry payment even if the page expires. Check both chains and the provider refund status first.
+
+Requires public exchange mode for checkout. NEAR_INTENTS_JWT is an optional server credential to reduce 1Click pricing. No partner fee is requested. Existing wallet and merchant pricing is unchanged. Add near_intents to EXCHANGE_DISABLED_PROVIDERS to stop new routes. Existing wallet order polling continues. No migration required.

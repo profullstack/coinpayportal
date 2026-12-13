@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
+import { NearCheckout } from '@/components/NearCheckout';
 import Link from 'next/link';
 import { STRIPE_ENABLED } from '@/lib/stripe/enabled';
 import AchPayForm, { useAchAvailability } from '@/components/AchPayForm';
@@ -791,6 +792,7 @@ export default function PublicPaymentPage() {
             {/* === CRYPTO TAB === */}
             {activeTab === 'crypto' && hasCryptoOption && (
               <>
+                <NearCheckout payment={paymentStatus === 'pending' ? payment : {...payment, blockchain: ''}}>
                 {/* Amount Display */}
                 <div className="text-center">
                   <div className="flex items-center justify-center gap-3 mb-2">
@@ -937,6 +939,7 @@ export default function PublicPaymentPage() {
                   </div>
                 )}
 
+                </NearCheckout>
                 {/* Description */}
                 {payment.description && (
                   <div className="bg-gray-900/50 rounded-xl p-4">

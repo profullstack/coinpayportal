@@ -67,7 +67,7 @@ export interface ExchangeOrder {
 
 /** Plans the CoinPay web wallet can execute today (a plain transfer). */
 export function isWalletExecutable(provider: string): boolean {
-  return provider === 'changenow';
+  return provider === 'changenow' || provider === 'near_intents';
 }
 
 export function createExchangeMethods(client: WalletAPIClient) {
