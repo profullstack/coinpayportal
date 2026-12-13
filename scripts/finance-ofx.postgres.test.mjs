@@ -15,7 +15,7 @@ const source = '44444444-4444-4444-8444-444444444444';
 const linked = '55555555-5555-4555-8555-555555555555';
 
 function args(values = {}) {
-  return ['exec', '-i', pg, 'psql', '-U', 'postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1',
+  return ['exec', '-i', pg, 'psql', '-h', '127.0.0.1', '-U', 'postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1',
     ...Object.entries(values).flatMap(([key, value]) => ['-v', key + '=' + value])];
 }
 
