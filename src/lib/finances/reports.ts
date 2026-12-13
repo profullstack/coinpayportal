@@ -465,6 +465,7 @@ export async function generateReport(
       p_start: report.requested_start,
       p_end: report.effective_end,
       p_include_pending: report.include_pending,
+      p_timezone: report.timezone,
     });
     if (rpcError) throw new Error(`Snapshot failed: ${rpcError.message}`);
     const raw = rawData as RawDataset;

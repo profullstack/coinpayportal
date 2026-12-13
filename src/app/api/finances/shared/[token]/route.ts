@@ -49,7 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
       const p = link.params as { start?: string; end?: string; scope?: string; timezone?: string; label?: string };
       if (!p.start || !p.end) return NOT_FOUND();
       const scope: 'business' | 'personal' | 'all' = p.scope === 'personal' ? 'personal' : p.scope === 'all' ? 'all' : 'business';
-      const summary = await booksSummary(link.merchant_id, { start: p.start, end: p.end, scope });
+      const summary = await booksSummary(link.merchant_id, { start: p.start, end: p.end, scope, timezone: p.timezone });
       const file = await renderBooksFormat(summary, format, { timezone: p.timezone ?? 'UTC', periodLabel: p.label ?? '' });
       bytes = file.bytes;
       filename = file.filename;

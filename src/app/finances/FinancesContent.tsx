@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePlaidLink } from './usePlaidLink';
 import ReportsAndStatements from './ReportsAndStatements';
 import DueSoonSection from './DueSoonSection';
+import OfxStatements from './OfxStatements';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { requireAuth } from '@/lib/auth/client';
@@ -377,7 +378,7 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
     );
   }
 
-  const connection = connections[0] ?? null;
+  const connection = connections.find((item) => item.provider !== 'ofx') ?? null;
   const hasData = (summary?.accountCount ?? 0) > 0;
 
   return (
@@ -386,10 +387,10 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
         <div>
           <h1 className="text-3xl font-bold text-white">Finances</h1>
           <p className="text-gray-400 mt-1">
-            Bank accounts and credit cards, read-only via SimpleFIN.
+            Bank accounts and credit cards from bank feeds and statement files.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={handleSync}
             disabled={syncing}
@@ -423,6 +424,11 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
           </Link>
         </div>
       </div>
+
+      <OfxStatements accounts={accounts} authHeaders={authHeaders} onChange={() => {
+        void loadOverview();
+        void loadTransactions();
+      }} />
 
       {connection && (
         <p className="text-xs text-gray-500 mb-6">

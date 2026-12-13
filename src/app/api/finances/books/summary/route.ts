@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
       period = null;
     }
     const bounded = boundPeriod(resolvePeriod({ period, from, to, timezone: tz.timezone }), new Date());
-    const summary = await booksSummary(guard.id, { start: bounded.start, end: bounded.effectiveEnd, scope });
+    const summary = await booksSummary(guard.id, { start: bounded.start, end: bounded.effectiveEnd, scope, timezone: bounded.timezone });
     return financeJson({
       period: { selector: rawPeriod ?? `${from}..${to}`, label: bounded.label, timezone: tz.timezone, start: bounded.start, end: bounded.effectiveEnd, periodToDate: bounded.periodToDate },
       scope,

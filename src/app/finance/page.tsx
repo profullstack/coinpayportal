@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 const title = 'CoinPay Finance | Bank accounts, cards and spending';
-const description = 'See balances and spending across bank accounts and credit cards. Explore a sample month, then connect supported accounts with SimpleFIN.';
+const description = 'See balances and spending across bank accounts and credit cards. Explore a sample month, then import a statement or connect a supported bank feed.';
 const url = 'https://coinpayportal.com/finance';
 
 export const metadata: Metadata = {
@@ -64,6 +64,10 @@ export default function FinancePage() {
                 </ul>
               </details>
             ))}
+            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 pt-4 text-sm">
+              <a href="/finance-sample.ofx" download className="text-emerald-300 underline">Download sample OFX</a>
+              <a href="/finance/open" className="text-emerald-300 underline">Open Statement files</a>
+            </div>
           </section>
         </section>
         <section className="mt-20 border-t border-white/15 pt-12">
@@ -83,13 +87,12 @@ export default function FinancePage() {
           </ol>
         </section>
         <section className="mt-14 rounded-3xl bg-violet-950/50 p-7 sm:p-10">
-          <p className="text-sm font-semibold uppercase tracking-widest text-violet-300">Planned · OFX and QFX</p>
+          <p className="text-sm font-semibold uppercase tracking-widest text-violet-300">OFX and QFX statement files</p>
           <h2 className="mt-3 text-3xl font-semibold">Prefer downloading statements?</h2>
           <p className="my-5 max-w-2xl leading-7 text-slate-300">
-            We’re planning file imports with a preview, duplicate checks and an undo option, plus OFX export for desktop apps like KMyMoney and GnuCash.
-            Tell us which part of your workflow matters most. Please keep bank details and files private.
+            Import a bank or card statement in the signed-in ledger. Review possible matches before saving and undo a batch from Recent imports. Export a date range as OFX for GnuCash or KMyMoney.
           </p>
-          <a className="underline underline-offset-4" href="https://github.com/profullstack/coinpayportal/issues/626">Follow the OFX proposal on GitHub →</a>
+          <Link className="underline underline-offset-4" href="/finance/import-guide">Statement migration walkthrough →</Link>
         </section>
       </div>
     </div>

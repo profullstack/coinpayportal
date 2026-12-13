@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
       period = null;
     }
     const bounded = boundPeriod(resolvePeriod({ period, from, to, timezone }), new Date());
-    const summary = await booksSummary(guard.id, { start: bounded.start, end: bounded.effectiveEnd, scope });
+    const summary = await booksSummary(guard.id, { start: bounded.start, end: bounded.effectiveEnd, scope, timezone: bounded.timezone });
     const fileLabel = `${bounded.start.slice(0, 10)}_${bounded.effectiveEnd.slice(0, 10)}`;
 
     let bytes: Buffer;

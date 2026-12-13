@@ -6,6 +6,7 @@ import { defaultTaxCategory, isTaxCategory, taxCategoryLabel, EXCLUDED_TAX_CATEG
 import { parseExactAmount, sumAmounts, isNegativeAmount, negateAmount, formatFixed, displayDecimalsFor, type ExactAmount } from './decimal';
 import { csvText, escapeHtml, GENERATED_BY_NOTICE } from './render';
 import { audit } from './audit';
+import { addDays, localDate } from './periods';
 
 /**
  * The books: every transaction gets a category, a tax category and a
@@ -661,7 +662,7 @@ export interface BooksSummary {
 }
 
 /** All posted rows in [start, end) for the accounts in scope, paged fully. */
-export async function rowsForPeriod(merchantId: string, start: string, end: string, scope: 'business' | 'personal' | 'all'): Promise<BookRow[]> {
+export async function rowsForPeriod(merchantId: string, start: string, end: string, scope: 'business' | 'personal' | 'all', timezone?: string): Promise<BookRow[]> {
   const supabase = getSupabaseAdmin();
   const accounts = await listAccounts(merchantId, { includeHidden: true });
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -669,13 +670,15 @@ export async function rowsForPeriod(merchantId: string, start: string, end: stri
   if (ids.length === 0) return [];
   const out: BookRow[] = [];
   for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await supabase
-      .from('finance_transactions')
-      .select(TX_COLUMNS)
-      .in('account_id', ids)
-      .eq('pending', false)
-      .gte('posted', start)
-      .lt('posted', end)
+    let query = supabase.from('finance_transactions').select(TX_COLUMNS).in('account_id', ids).eq('pending', false);
+    if (timezone) {
+      const fileStart = localDate(new Date(start), timezone) + 'T00:00:00Z';
+      const fileEnd = addDays(localDate(new Date(Date.parse(end) - 1), timezone), 1) + 'T00:00:00Z';
+      query = query.or(`and(ofx_type.is.null,posted.gte.${start},posted.lt.${end}),and(ofx_type.not.is.null,posted.gte.${fileStart},posted.lt.${fileEnd})`);
+    } else {
+      query = query.gte('posted', start).lt('posted', end);
+    }
+    const { data, error } = await query
       .order('posted', { ascending: true })
       .order('id', { ascending: true })
       .range(offset, offset + 999);
@@ -687,9 +690,9 @@ export async function rowsForPeriod(merchantId: string, start: string, end: stri
   return out;
 }
 
-export async function booksSummary(merchantId: string, params: { start: string; end: string; scope?: 'business' | 'personal' | 'all' }): Promise<BooksSummary> {
+export async function booksSummary(merchantId: string, params: { start: string; end: string; scope?: 'business' | 'personal' | 'all'; timezone?: string }): Promise<BooksSummary> {
   const scope = params.scope ?? 'business';
-  const rows = await rowsForPeriod(merchantId, params.start, params.end, scope);
+  const rows = await rowsForPeriod(merchantId, params.start, params.end, scope, params.timezone);
   const buckets = new Map<string, { taxCategory: TaxCategory | 'uncategorized'; currency: string; amounts: ExactAmount[] }>();
   let unreviewed = 0;
   let uncategorized = 0;

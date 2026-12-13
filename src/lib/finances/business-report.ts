@@ -233,7 +233,7 @@ export async function sendBusinessReport(schedule: EmailScheduleRow, now: Date =
       const { booksSummary } = await import('./books');
       const { formatFixed } = await import('./decimal');
       const bounded = resolveBooksSelection({ from, to: today, timezone: schedule.timezone, scope: 'business' });
-      const summary = await booksSummary(schedule.merchant_id, { start: bounded.start, end: bounded.effectiveEnd, scope: 'business' });
+      const summary = await booksSummary(schedule.merchant_id, { start: bounded.start, end: bounded.effectiveEnd, timezone: bounded.timezone, scope: 'business' });
       books = {
         totals: summary.totals.map((t) => ({ currency: t.currency, income: formatFixed(t.income), expenses: formatFixed(t.expenses), net: formatFixed(t.net) })),
         rows: summary.rows,
