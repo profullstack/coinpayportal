@@ -67,7 +67,7 @@ interface QuoteSet {
   disclosure: string;
 }
 
-const PROVIDER_LABELS: Record<string, string> = { changenow: 'ChangeNOW', thorchain: 'THORChain' };
+const PROVIDER_LABELS: Record<string, string> = { near_intents: 'NEAR Intents', changenow: 'ChangeNOW', thorchain: 'THORChain' };
 
 function toQuote(q: ExchangeQuote): Quote {
   const inN = parseFloat(q.amountIn);

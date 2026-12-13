@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { fromBaseUnits, toBaseUnits } from '@/lib/exchange/decimal';
 import { useWebWallet } from './WalletContext';
 
 interface Swap {
@@ -14,6 +15,7 @@ interface Swap {
   status: string;
   deposit_tx_hash?: string;
   provider: string;
+  reportedFee?: string;
   created_at: string;
   provider_data?: {
       [key: string]: any;
@@ -117,6 +119,7 @@ export function SwapHistory({ walletId, onSwapClick }: SwapHistoryProps) {
         status: o.status,
         deposit_tx_hash: o.inTxHash ?? undefined,
         provider: o.provider,
+        reportedFee: o.fee?.paid ? o.fee.amount : undefined,
         created_at: o.createdAt,
       }));
       const fromLegacy: Swap[] = legacy.map((l) => ({
@@ -187,8 +190,23 @@ export function SwapHistory({ walletId, onSwapClick }: SwapHistoryProps) {
     );
   }
 
+  const totals = new Map<string, { volume: bigint; fees: bigint; count: number }>();
+  for (const swap of swaps) {
+    if (swap.provider !== 'near_intents' || swap.status !== 'completed') continue;
+    const row = totals.get(swap.from_coin) ?? {volume: 0n, fees: 0n, count: 0};
+    row.volume += toBaseUnits(swap.deposit_amount, 18);
+    row.fees += toBaseUnits(swap.reportedFee ?? '0', 18);
+    row.count++;
+    totals.set(swap.from_coin, row);
+  }
   return (
     <div className="space-y-3">
+      {totals.size > 0 && <section className="rounded-xl bg-teal-400/10 p-4 text-sm text-teal-100">
+        <h3 className="font-semibold">NEAR Intents · Completed swaps in your latest 50 orders</h3>
+        {Array.from(totals, ([asset, row]) => <p key={asset} className="mt-2 break-words">
+          {row.count} completed · {fromBaseUnits(row.volume, 18)} {asset} sent · {fromBaseUnits(row.fees, 18)} {asset} in reported CoinPay fees
+        </p>)}
+      </section>}
       {swaps.map((swap) => (
         <SwapCard 
           key={swap.id} 
@@ -231,6 +249,7 @@ function SwapCard({ swap, onClick, onRefresh }: { swap: Swap; onClick?: () => vo
       onClick={onClick}
       className={`rounded-xl border border-white/10 bg-white/5 p-4 ${onClick ? 'cursor-pointer hover:bg-white/10 transition-colors' : ''}`}
     >
+      {swap.provider === 'near_intents' && <p className="mb-2 text-xs text-teal-300">NEAR Intents</p>}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-white">{swap.from_coin}</span>

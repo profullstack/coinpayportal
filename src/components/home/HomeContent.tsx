@@ -92,6 +92,12 @@ export function HomeContent() {
             </p>
           </div>
 
+          <Link href="/near" className="mx-auto mb-7 flex w-fit flex-wrap items-center justify-center gap-2 rounded-2xl border border-teal-300/30 bg-teal-400/10 px-5 py-3 text-sm text-teal-100 hover:bg-teal-400/20">
+            <span className="font-semibold text-teal-300">New · NEAR Intents</span>
+            <span>Pay with ETH or SOL. Settle in USDC.</span>
+            <span className="underline">Try a live estimate →</span>
+          </Link>
+
           {/* CTA Buttons */}
           <div className="flex flex-col sm:flex-row gap-4 justify-center items-center mb-16">
             <Link
