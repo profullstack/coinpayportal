@@ -16,7 +16,8 @@
  *   records it in `payment_addresses.key_generation`, so an operator can answer
  *   "which addresses can a holder of the old seed still sign for?" with a query.
  *
- * - A retired-seed guard. Generation 1 leaked in the 2026-10-27 dev2 compromise.
+ * - A retired-seed guard. Generation 1 leaked in the 2026-10-27 dev2 compromise,
+ *   generation 2's EVM seed by 2026-11-21.
  *   Restoring an old app.env backup would silently go back to minting addresses
  *   the attacker can sweep, so a retired seed is refused outright: payment
  *   creation fails closed instead. Fingerprints are a domain-separated SHA-256
@@ -35,6 +36,17 @@ export const RETIRED_SYSTEM_MNEMONIC_FINGERPRINTS: ReadonlySet<string> = new Set
   '631f06400fb6b035',
   '9454d649c67f8414',
   'f3a54c254bc20ebd',
+  // Generation 2, retired 2026-12-14: the EVM payment seed leaked (the gas
+  // relayer derived from it was emptied 2026-11-21 and 2026-12-14), so every
+  // gen-2 payment seed was rotated to generation 3 in place
+  // (operator-vault-handoff.sh rotate-generation, #632).
+  '12ad9ee24a488310',
+  '1b410895bdf5ab87',
+  '6b069b905fe57c1a',
+  'ba5ef2fa14150670',
+  'd83779451cc21d67',
+  'd87ab0686a80228d',
+  'e145346f587965bf',
 ]);
 
 /** Stable, non-reversible id for a mnemonic. Never log the phrase itself. */
