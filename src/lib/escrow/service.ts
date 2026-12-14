@@ -83,7 +83,12 @@ function generateToken(): string {
   return `esc_${randomBytes(32).toString('hex')}`;
 }
 
-function stripTokens(escrow: Escrow): EscrowPublic {
+/**
+ * Drop the bearer credentials (release/beneficiary tokens) and the key row id
+ * before an escrow leaves the API. Every route that returns escrow rows must
+ * pass them through here: the tokens alone authorise release and refund.
+ */
+export function stripTokens(escrow: Escrow): EscrowPublic {
   const {
     release_token: _r,
     beneficiary_token: _b,

@@ -40,6 +40,7 @@ import {
   computeGasReserve,
   ensureGasForTransfers,
   forwardTokenViaRelayer,
+  RelayerBroadcastError,
   RelayerUnderfundedError,
 } from './evm-gas';
 import { alertRelayerUnderfunded } from './relayer-health';
@@ -349,6 +350,16 @@ async function forwardEVMTokenSplit(
     // The shortfall check runs before the relayer signs anything, so nothing
     // has been broadcast yet.
     if (relayError instanceof RelayerUnderfundedError) throw new ForwardNotStartedError(relayError);
+    // Once a transferFrom has gone out, funds may already be with a recipient.
+    // Re-sending every leg from the derived address would pay leg 1 twice on an
+    // overpaid address or strand the fee leg, so hold it for reconciliation.
+    if (relayError instanceof RelayerBroadcastError) {
+      console.error(
+        `[SECURE] Relayer forward for ${chain} failed mid-flight; not falling back ` +
+          `(confirmed legs: ${relayError.txHashes.join(', ') || 'none'}): ${relayError.message}`,
+      );
+      throw relayError;
+    }
     const msg = relayError instanceof Error ? relayError.message : String(relayError);
     relayMayHaveBroadcast = true;
     console.error(`[SECURE] Relayer path failed for ${chain}, falling back to gas top-up: ${msg}`);
