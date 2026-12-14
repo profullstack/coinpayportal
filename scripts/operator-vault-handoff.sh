@@ -7,6 +7,12 @@
 #   operator-vault-handoff.sh rotate-gas-relayer <container> [--force]
 #                                                  gives the EVM gas relayer a fresh key of its own (needs the
 #                                                  unlock), prints {"ok":true,"address":..,"previous":..}; fund the new address
+#   operator-vault-handoff.sh rotate-generation <container> <N>
+#                                                  new generation N of every payment seed (needs the unlock); prints public
+#                                                  info only: retired fingerprints, new float addresses, pool purge count
+#   operator-vault-handoff.sh export-system-keys <container>
+#   operator-vault-handoff.sh export-legacy-floats <container>
+#                                                  SECRETS on stdout: pipe straight into logicsrc / the sweep, never a tty or file
 #
 # deploy-app.sh on dev2:
 #   H=$(scripts/operator-vault-handoff.sh export "$OLD_CID" 2>/dev/null || true)    # before compose up
@@ -49,6 +55,18 @@ case "$op" in
     out=$(printf '{"op":"rotate-gas-relayer","force":%s}' "$force" | docker exec -i "$cid" node -e "$client" "$sock")
     printf '%s\n' "${out:-no reply}"
     case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
+    ;;
+  rotate-generation)
+    gen=${3:?generation number}
+    [[ $gen =~ ^[0-9]+$ ]] || { echo "generation must be a number" >&2; exit 2; }
+    out=$(printf '{"op":"rotate-generation","generation":%s}' "$gen" | docker exec -i "$cid" node -e "$client" "$sock")
+    printf '%s\n' "${out:-no reply}"
+    case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
+    ;;
+  export-system-keys|export-legacy-floats)
+    [ -t 1 ] && { echo "refusing to print secrets to a terminal: pipe stdout into the consumer" >&2; exit 2; }
+    out=$(printf '{"op":"%s"}' "$op" | docker exec -i "$cid" node -e "$client" "$sock")
+    case "$out" in *'"ok":true'*) printf '%s' "$out" ;; *) echo "${out:-no reply}" >&2; exit 1 ;; esac
     ;;
   *) echo "unknown op: $op" >&2; exit 2 ;;
 esac

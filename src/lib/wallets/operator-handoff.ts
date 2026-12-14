@@ -20,14 +20,36 @@
  *   {"op":"import","data_key":"...","expires_at":"..."} -> {"ok":true,"expires_at":"..."} | {"ok":false,"error":"..."}
  *   {"op":"rotate-gas-relayer","force"?:true}     -> {"ok":true,"address":"0x..","previous":"0x..","replaced":false} | {"ok":false,"error":"..."}
  *     gives the EVM gas relayer a fresh key of its own (needs the unlock); fund the new address afterwards.
+ *   {"op":"rotate-generation","generation":3}     -> {"ok":true,"generation":3,"retired_fingerprints":[..],"groups":[[names]],..}
+ *     a new generation of every payment seed (needs the unlock); TRON relayer + Solana fee payer get keys of
+ *     their own; unclaimed pool addresses of older generations are deleted and the pool refilled.
+ *   {"op":"export-system-keys"}                   -> {"ok":true,"generation":3,"groups":[{"names":[..],"mnemonic":".."}],"floats":[..]}
+ *   {"op":"export-legacy-floats"}                 -> {"ok":true,"floats":[{"kind":..,"address":..,"private_key":..}]}
+ *     secrets on stdout: pipe them straight into the backup (logicsrc) or the sweep, never to a terminal or file.
+ *     Whoever can docker exec can already read this process's memory (and export the data key), so these add
+ *     no new way in.
  */
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createServer, type Server } from 'node:net';
 import { getSupabaseAdmin } from '../supabase/server';
-import { operatorHandoffExport, rotateGasRelayerMnemonic, unlockOperatorKeys } from './operator-keys';
+import {
+  exportSystemMnemonics,
+  legacyMnemonics,
+  operatorHandoffExport,
+  rotateGasRelayerMnemonic,
+  rotateSystemKeyGeneration,
+  unlockOperatorKeys,
+} from './operator-keys';
 import { refillAddressPool } from './address-pool';
-import { deriveGasRelayerWallet, deriveSystemPaymentAddress, generateSystemMnemonic } from './system-wallet';
+import {
+  deriveGasRelayerWallet,
+  deriveLegacyFloatKeys,
+  deriveSolanaFeePayer,
+  deriveSystemPaymentAddress,
+  deriveTronRelayerWallet,
+  generateSystemMnemonic,
+} from './system-wallet';
 
 export const DEFAULT_HANDOFF_SOCKET = '/run/coinpay-operator/handoff.sock';
 const MIN_REMAINING_MS = 60_000;
@@ -37,10 +59,27 @@ const SERVER_KEY = Symbol.for('coinpay.operator-handoff.server');
 type HandoffReply =
   | { ok: true; data_key?: string; expires_at: string }
   | { ok: true; address: string; previous: string | null; replaced: boolean }
+  | ({ ok: true } & Record<string, unknown>)
   | { ok: false; error: string };
 
+/** Current float addresses (public). */
+async function floatAddresses(): Promise<{ evm_relayer: string | null; tron_relayer: string | null; sol_fee_payer: string | null }> {
+  const safe = async <T>(f: () => T | Promise<T>): Promise<T | null> => {
+    try {
+      return await f();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    evm_relayer: await safe(() => deriveGasRelayerWallet('USDC_ETH').address),
+    tron_relayer: await safe(() => deriveTronRelayerWallet().address),
+    sol_fee_payer: await safe(async () => (await deriveSolanaFeePayer()).address),
+  };
+}
+
 export async function handleHandoffRequest(line: string, now: number = Date.now()): Promise<HandoffReply> {
-  let req: { op?: string; data_key?: string; expires_at?: string; force?: boolean };
+  let req: { op?: string; data_key?: string; expires_at?: string; force?: boolean; generation?: number };
   try {
     req = JSON.parse(line);
   } catch {
@@ -82,6 +121,67 @@ export async function handleHandoffRequest(line: string, now: number = Date.now(
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'rotate failed' };
     }
+  }
+  if (req.op === 'rotate-generation') {
+    try {
+      const before = await floatAddresses();
+      const r = await rotateSystemKeyGeneration(generateSystemMnemonic, Number(req.generation));
+      // Unclaimed pool addresses of older generations would hand out keys the old seed holder can sign for.
+      const supabase = getSupabaseAdmin();
+      const { data: purged, error: purgeErr } = await supabase
+        .from('operator_address_pool')
+        .delete()
+        .is('claimed_at', null)
+        .lt('key_generation', r.generation)
+        .select('id');
+      if (purgeErr) console.error('[operator-vault] pool purge failed', purgeErr.message);
+      void refillAddressPool(supabase, (c, i) => deriveSystemPaymentAddress(c, i)).catch((err) =>
+        console.error('[operator-vault] pool refill failed', err instanceof Error ? err.message : err),
+      );
+      const after = await floatAddresses();
+      console.log(`[operator-vault] generation ${r.generation}: floats ${JSON.stringify(after)}, pool purged ${purged?.length ?? 0}`);
+      return {
+        ok: true,
+        generation: r.generation,
+        previous_generation: r.previousGeneration,
+        retired_fingerprints: r.retiredFingerprints,
+        groups: r.groups,
+        added_float_keys: r.addedFloatKeys,
+        floats_before: before,
+        floats: after,
+        pool_purged: purged?.length ?? 0,
+        pool_purge_error: purgeErr?.message ?? null,
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'rotate failed' };
+    }
+  }
+  if (req.op === 'export-system-keys') {
+    try {
+      const { generation, groups } = exportSystemMnemonics();
+      const floats = [];
+      try {
+        const w = deriveGasRelayerWallet('USDC_ETH');
+        floats.push({ kind: 'evm_relayer', address: w.address, private_key: w.privateKey });
+      } catch { /* none */ }
+      try {
+        const w = deriveTronRelayerWallet();
+        floats.push({ kind: 'tron_relayer', address: w.address, private_key: w.privateKey });
+      } catch { /* none */ }
+      try {
+        const w = await deriveSolanaFeePayer();
+        floats.push({ kind: 'sol_fee_payer', address: w.address, private_key: w.privateKey });
+      } catch { /* none */ }
+      return { ok: true, generation, groups, floats };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'export failed' };
+    }
+  }
+  if (req.op === 'export-legacy-floats') {
+    const legacy = legacyMnemonics();
+    if (!legacy) return { ok: false, error: 'no previous generation in this process (rotate first, before any restart)' };
+    const floats = (await deriveLegacyFloatKeys(legacy)).map((f) => ({ kind: f.kind, address: f.address, private_key: f.privateKey }));
+    return { ok: true, floats };
   }
   return { ok: false, error: 'unknown op' };
 }
