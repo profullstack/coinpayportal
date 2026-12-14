@@ -9,6 +9,8 @@ import { createClient } from '@supabase/supabase-js';
 import { authenticateRequest, isMerchantAuth } from '@/lib/auth/middleware';
 import { authorizeBusiness } from '@/lib/auth/authz';
 import type { Capability } from '@/lib/auth/permissions';
+import { stripTokens } from '@/lib/escrow/service';
+import type { Escrow } from '@/lib/escrow/types';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -81,9 +83,12 @@ export async function GET(
       .eq('series_id', id)
       .order('created_at', { ascending: false });
 
+    // Never return the raw rows: release_token / beneficiary_token are bearer
+    // credentials for /api/escrow/[id]/{release,refund,...}, and business.read
+    // (any team member, merchant-scoped OAuth) must not be able to move funds.
     return NextResponse.json({
       series,
-      escrows: cryptoEscrows || [],
+      escrows: (cryptoEscrows || []).map((e) => stripTokens(e as Escrow)),
     });
   } catch (error) {
     console.error('Failed to get escrow series:', error);

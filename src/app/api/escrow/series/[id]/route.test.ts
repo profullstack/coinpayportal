@@ -46,7 +46,7 @@ function makeUpdateResult(data: any) {
   };
 }
 
-function setupSeriesQueries() {
+function setupSeriesQueries(childEscrows: any[] = []) {
   const series = { id: 'series_1', merchant_id: 'biz_1', status: 'active' };
   mockSupabase.from.mockImplementation((table: string) => {
     if (table === 'escrow_series') return makeSelectResult(series);
@@ -54,7 +54,7 @@ function setupSeriesQueries() {
       return {
         select: vi.fn().mockReturnValue({
           eq: vi.fn().mockReturnValue({
-            order: vi.fn().mockResolvedValue({ data: [], error: null }),
+            order: vi.fn().mockResolvedValue({ data: childEscrows, error: null }),
           }),
         }),
       };
@@ -92,6 +92,34 @@ describe('/api/escrow/series/[id] authorization', () => {
       'biz_1',
       'business.read',
     );
+  });
+
+  it('never returns release/beneficiary tokens for child escrows', async () => {
+    setupSeriesQueries([
+      {
+        id: 'esc_1',
+        series_id: 'series_1',
+        status: 'funded',
+        amount: 10,
+        release_token: 'esc_release_secret',
+        beneficiary_token: 'esc_beneficiary_secret',
+        escrow_address_id: 'addr_1',
+      },
+    ]);
+    mockAuthorizeBusiness.mockResolvedValue({ ok: true, role: 'readonly' });
+    const request = new NextRequest('http://localhost/api/escrow/series/series_1', {
+      headers: { authorization: 'Bearer test' },
+    });
+
+    const response = await GET(request, params);
+    const raw = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(raw).not.toContain('esc_release_secret');
+    expect(raw).not.toContain('esc_beneficiary_secret');
+    const body = JSON.parse(raw);
+    expect(body.escrows).toHaveLength(1);
+    expect(body.escrows[0]).toEqual({ id: 'esc_1', series_id: 'series_1', status: 'funded', amount: 10 });
   });
 
   it('does not expose another business series', async () => {

@@ -43,7 +43,7 @@ vi.mock('ethers', async (importOriginal) => {
 });
 
 import { sendTokenTransfers, ForwardNotStartedError } from './secure-forwarding';
-import { RelayerUnderfundedError } from './evm-gas';
+import { RelayerBroadcastError, RelayerUnderfundedError } from './evm-gas';
 
 const USDC_POL_CONTRACT = '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359';
 const BENEFICIARY = '0x' + '11'.repeat(20);
@@ -102,6 +102,28 @@ describe('sendTokenTransfers on EVM (escrow settle legs)', () => {
     await expect(sendTokenTransfers('USDC_POL', 'http://localhost', mocks.key, legs)).rejects.toBeInstanceOf(ForwardNotStartedError);
     expect(mocks.contracts.flatMap((c) => c.transfers)).toHaveLength(0);
     expect(mocks.nativeSends).toHaveLength(0);
+  });
+
+  it('does not fall back to the top-up path once a relayer leg has gone out', async () => {
+    // Leg 1 mined, leg 2 failed: re-sending every leg from the derived address
+    // would pay the beneficiary twice on an overpaid address.
+    mocks.relay.mockRejectedValue(new RelayerBroadcastError('leg 2 failed', ['0xa']));
+    mocks.topUp.mockResolvedValue(null);
+
+    await expect(sendTokenTransfers('USDC_POL', 'http://localhost', mocks.key, legs)).rejects.toBeInstanceOf(RelayerBroadcastError);
+    expect(mocks.topUp).not.toHaveBeenCalled();
+    expect(mocks.contracts.flatMap((c) => c.transfers)).toHaveLength(0);
+    expect(mocks.nativeSends).toHaveLength(0);
+  });
+
+  it('still falls back when the relayer failed before any transferFrom', async () => {
+    mocks.relay.mockRejectedValue(new Error('permit reverted for 0xowner (0xp)'));
+    mocks.topUp.mockResolvedValue(null);
+
+    const hashes = await sendTokenTransfers('USDC_POL', 'http://localhost', mocks.key, legs);
+
+    expect(mocks.topUp).toHaveBeenCalledTimes(1);
+    expect(hashes).toEqual(['0xtx1', '0xtx2', '0xtx3']);
   });
 
   it('skips a leg that rounds to zero token units', async () => {

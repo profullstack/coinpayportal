@@ -30,6 +30,7 @@
 import { ethers } from 'ethers';
 import { deriveGasRelayerWallet } from './system-wallet';
 import type { SystemBlockchain } from './system-wallet';
+import { withRelayerNonce } from './nonce-lane';
 
 /** Enough for an ERC20 transfer/transferFrom on any of the chains we support. */
 export const TOKEN_TRANSFER_GAS_LIMIT = 120_000n;
@@ -64,6 +65,26 @@ export const ERC20_ABI = [
  * which is what happened to every token payment that confirmed while the float
  * was empty (2026-09-24 on Ethereum, 2026-10-13 on Polygon).
  */
+/**
+ * The relayer path failed after it had started moving funds: at least one
+ * `transferFrom` was sent (it may have mined even if the call threw, e.g. on an
+ * RPC timeout while waiting for the receipt). Falling back to the top-up path
+ * now would re-send every leg from the derived address, paying the first
+ * recipient twice on an overpaid address or stranding the later legs. Callers
+ * must not fall back or retry; the forward needs reconciliation.
+ *
+ * `txHashes` holds the legs that confirmed before the failure, in order.
+ */
+export class RelayerBroadcastError extends Error {
+  readonly txHashes: string[];
+
+  constructor(message: string, txHashes: string[], options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'RelayerBroadcastError';
+    this.txHashes = txHashes;
+  }
+}
+
 export class RelayerUnderfundedError extends Error {
   readonly relayerAddress: string;
   readonly cryptocurrency: SystemBlockchain;
@@ -245,9 +266,18 @@ export async function forwardTokenViaRelayer(params: {
   const txHashes: string[] = [];
   let gasSpentWei = 0n;
 
-  const permitTx = await relayerToken.permit(
-    owner.address, relayer.address, total, deadline, v, r, s,
-    { gasLimit: PERMIT_GAS_LIMIT },
+  // Every relayer broadcast goes through the shared per-relayer nonce lane
+  // (the same key x402 settle uses), so a forward and a settle running at the
+  // same moment cannot read the same pending nonce and collide.
+  const laneKey = `${chainId}:${relayer.address}`;
+
+  // A permit on its own moves no funds, so a failure up to here leaves the
+  // caller free to fall back to the top-up path.
+  const permitTx = await withRelayerNonce(laneKey, provider, relayer.address, (n) =>
+    relayerToken.permit(
+      owner.address, relayer.address, total, deadline, v, r, s,
+      { gasLimit: PERMIT_GAS_LIMIT, nonce: n },
+    ),
   );
   const permitReceipt = await permitTx.wait();
   if (!permitReceipt || permitReceipt.status !== 1) {
@@ -255,18 +285,33 @@ export async function forwardTokenViaRelayer(params: {
   }
   gasSpentWei += BigInt(permitReceipt.gasUsed) * BigInt(permitReceipt.gasPrice ?? 0);
 
+  // From the first transferFrom on, funds may have moved. Any failure is
+  // reported as RelayerBroadcastError so the caller does not fall back and
+  // send every leg a second time.
   for (const recipient of recipients) {
     if (recipient.amount <= 0n) continue;
-    const tx = await relayerToken.transferFrom(
-      owner.address, recipient.address, recipient.amount,
-      { gasLimit: TOKEN_TRANSFER_GAS_LIMIT },
-    );
-    const receipt = await tx.wait();
-    if (!receipt || receipt.status !== 1) {
-      throw new Error(`transferFrom reverted paying ${recipient.address} (${tx.hash})`);
+    try {
+      const tx = await withRelayerNonce(laneKey, provider, relayer.address, (n) =>
+        relayerToken.transferFrom(
+          owner.address, recipient.address, recipient.amount,
+          { gasLimit: TOKEN_TRANSFER_GAS_LIMIT, nonce: n },
+        ),
+      );
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        throw new Error(`transferFrom reverted paying ${recipient.address} (${tx.hash})`);
+      }
+      gasSpentWei += BigInt(receipt.gasUsed) * BigInt(receipt.gasPrice ?? 0);
+      txHashes.push(tx.hash);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new RelayerBroadcastError(
+        `Relayer forward for ${owner.address} failed after ${txHashes.length} of ` +
+          `${recipients.filter((r) => r.amount > 0n).length} legs confirmed: ${msg}`,
+        [...txHashes],
+        { cause: error },
+      );
     }
-    gasSpentWei += BigInt(receipt.gasUsed) * BigInt(receipt.gasPrice ?? 0);
-    txHashes.push(tx.hash);
   }
 
   return { txHashes, relayerAddress: relayer.address, gasSpentWei };
@@ -308,7 +353,10 @@ export async function ensureGasForTransfers(params: {
     });
   }
 
-  const tx = await relayer.wallet.sendTransaction({ to: address, value: shortfall });
+  const { chainId } = await provider.getNetwork();
+  const tx = await withRelayerNonce(`${chainId}:${relayer.address}`, provider, relayer.address, (n) =>
+    relayer.wallet.sendTransaction({ to: address, value: shortfall, nonce: n }),
+  );
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) {
     throw new Error(`Gas top-up to ${address} failed (${tx.hash})`);
