@@ -4,6 +4,9 @@
 #
 #   operator-vault-handoff.sh export <container>   prints the handoff JSON on stdout (keep it in a variable, never a file)
 #   operator-vault-handoff.sh import <container>   reads that JSON on stdin, prints {"ok":..,"expires_at":..}
+#   operator-vault-handoff.sh rotate-gas-relayer <container> [--force]
+#                                                  gives the EVM gas relayer a fresh key of its own (needs the
+#                                                  unlock), prints {"ok":true,"address":..,"previous":..}; fund the new address
 #
 # deploy-app.sh on dev2:
 #   H=$(scripts/operator-vault-handoff.sh export "$OLD_CID" 2>/dev/null || true)    # before compose up
@@ -11,7 +14,7 @@
 #
 # The data key only ever crosses stdin/stdout pipes (never argv, so not in ps).
 set -euo pipefail
-op=${1:?usage: operator-vault-handoff.sh export|import <container>}
+op=${1:?usage: operator-vault-handoff.sh export|import|rotate-gas-relayer <container>}
 cid=${2:?container id or name}
 sock=${OPERATOR_HANDOFF_SOCKET:-/run/coinpay-operator/handoff.sock}
 
@@ -40,6 +43,12 @@ case "$op" in
       sleep 2
     done
     echo "handoff socket never answered in $cid" >&2; exit 1
+    ;;
+  rotate-gas-relayer)
+    force=false; [ "${3:-}" = "--force" ] && force=true
+    out=$(printf '{"op":"rotate-gas-relayer","force":%s}' "$force" | docker exec -i "$cid" node -e "$client" "$sock")
+    printf '%s\n' "${out:-no reply}"
+    case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
     ;;
   *) echo "unknown op: $op" >&2; exit 2 ;;
 esac

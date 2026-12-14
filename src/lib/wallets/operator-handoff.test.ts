@@ -12,13 +12,23 @@ import { join } from 'node:path';
 const keys = vi.hoisted(() => ({
   current: null as { dataKey: string; expiresAt: string } | null,
   unlockOperatorKeys: vi.fn(async (_k: string, ttl: number) => ({ expiresAt: new Date(Date.now() + ttl).toISOString(), names: [] })),
+  relayer: '0xOLD',
+  rotate: vi.fn(async (_g: () => string, force: boolean) => {
+    keys.relayer = '0xNEW';
+    return { names: [], replaced: force };
+  }),
 }));
 vi.mock('./operator-keys', () => ({
   operatorHandoffExport: () => keys.current,
   unlockOperatorKeys: keys.unlockOperatorKeys,
+  rotateGasRelayerMnemonic: keys.rotate,
 }));
 vi.mock('./address-pool', () => ({ refillAddressPool: vi.fn(async () => ({})) }));
-vi.mock('./system-wallet', () => ({ deriveSystemPaymentAddress: vi.fn() }));
+vi.mock('./system-wallet', () => ({
+  deriveSystemPaymentAddress: vi.fn(),
+  deriveGasRelayerWallet: () => ({ address: keys.relayer, privateKey: '' }),
+  generateSystemMnemonic: () => 'x',
+}));
 vi.mock('../supabase/server', () => ({ getSupabaseAdmin: () => ({}) }));
 
 import { handleHandoffRequest, startOperatorHandoffSocket } from './operator-handoff';
@@ -29,6 +39,13 @@ afterEach(() => {
 });
 
 describe('operator handoff', () => {
+  it('rotate-gas-relayer reports the old and new relayer address', async () => {
+    expect(await handleHandoffRequest('{"op":"rotate-gas-relayer"}')).toEqual({ ok: true, address: '0xNEW', previous: '0xOLD', replaced: false });
+    expect(keys.rotate).toHaveBeenCalledWith(expect.any(Function), false);
+    keys.rotate.mockRejectedValueOnce(new Error('locked'));
+    expect(await handleHandoffRequest('{"op":"rotate-gas-relayer","force":true}')).toEqual({ ok: false, error: 'locked' });
+  });
+
   it('export answers locked while locked', async () => {
     expect(await handleHandoffRequest('{"op":"export"}')).toEqual({ ok: false, error: 'locked' });
   });

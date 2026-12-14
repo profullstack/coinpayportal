@@ -39,6 +39,7 @@ import {
   OperatorKeysLockedError,
   openPaymentAddressKey,
   readSystemMnemonicVar,
+  GAS_RELAYER_EVM_VAR,
   refreshOperatorState,
   sealPaymentAddressKey,
 } from './operator-keys';
@@ -727,14 +728,16 @@ export const GAS_RELAYER_DERIVATION_PATH = "m/44'/60'/1'/0/0";
 /**
  * Derive the EVM gas relayer for a chain.
  *
- * Same mnemonic as the chain's payment addresses (so there is no extra secret
- * to provision or rotate), different BIP44 account. This is the wallet that
+ * From SYSTEM_MNEMONIC_GAS_RELAYER_EVM when the operator vault has one (see
+ * rotateGasRelayerMnemonic), else the chain's payment mnemonic, BIP44 account 1. This is the wallet that
  * pays gas on behalf of derived addresses that hold only tokens.
  */
 export function deriveGasRelayerWallet(
   cryptocurrency: SystemBlockchain,
 ): { address: string; privateKey: string } {
-  const mnemonic = getSystemMnemonic(cryptocurrency);
+  // A relayer key of its own (sealed in the operator vault) wins over the
+  // payment mnemonic, so a leaked payment seed no longer reaches the gas float.
+  const mnemonic = readSystemMnemonicVar(GAS_RELAYER_EVM_VAR) || getSystemMnemonic(cryptocurrency);
   const seed = mnemonicToSeedSync(mnemonic);
   const hdKey = HDKey.fromMasterSeed(seed);
   const child = hdKey.derive(GAS_RELAYER_DERIVATION_PATH);

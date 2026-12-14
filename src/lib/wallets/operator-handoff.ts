@@ -18,24 +18,29 @@
  * Protocol: one JSON line in, one JSON line out.
  *   {"op":"export"}                              -> {"ok":true,"data_key":"...","expires_at":"..."} | {"ok":false,"error":"locked"}
  *   {"op":"import","data_key":"...","expires_at":"..."} -> {"ok":true,"expires_at":"..."} | {"ok":false,"error":"..."}
+ *   {"op":"rotate-gas-relayer","force"?:true}     -> {"ok":true,"address":"0x..","previous":"0x..","replaced":false} | {"ok":false,"error":"..."}
+ *     gives the EVM gas relayer a fresh key of its own (needs the unlock); fund the new address afterwards.
  */
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createServer, type Server } from 'node:net';
 import { getSupabaseAdmin } from '../supabase/server';
-import { operatorHandoffExport, unlockOperatorKeys } from './operator-keys';
+import { operatorHandoffExport, rotateGasRelayerMnemonic, unlockOperatorKeys } from './operator-keys';
 import { refillAddressPool } from './address-pool';
-import { deriveSystemPaymentAddress } from './system-wallet';
+import { deriveGasRelayerWallet, deriveSystemPaymentAddress, generateSystemMnemonic } from './system-wallet';
 
 export const DEFAULT_HANDOFF_SOCKET = '/run/coinpay-operator/handoff.sock';
 const MIN_REMAINING_MS = 60_000;
 const MAX_LINE = 4096;
 const SERVER_KEY = Symbol.for('coinpay.operator-handoff.server');
 
-type HandoffReply = { ok: true; data_key?: string; expires_at: string } | { ok: false; error: string };
+type HandoffReply =
+  | { ok: true; data_key?: string; expires_at: string }
+  | { ok: true; address: string; previous: string | null; replaced: boolean }
+  | { ok: false; error: string };
 
 export async function handleHandoffRequest(line: string, now: number = Date.now()): Promise<HandoffReply> {
-  let req: { op?: string; data_key?: string; expires_at?: string };
+  let req: { op?: string; data_key?: string; expires_at?: string; force?: boolean };
   try {
     req = JSON.parse(line);
   } catch {
@@ -59,6 +64,23 @@ export async function handleHandoffRequest(line: string, now: number = Date.now(
       return { ok: true, expires_at: expiresAt };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'import failed' };
+    }
+  }
+  if (req.op === 'rotate-gas-relayer') {
+    try {
+      const previous = (() => {
+        try {
+          return deriveGasRelayerWallet('USDC_ETH').address;
+        } catch {
+          return null;
+        }
+      })();
+      const { replaced } = await rotateGasRelayerMnemonic(generateSystemMnemonic, req.force === true);
+      const { address } = deriveGasRelayerWallet('USDC_ETH');
+      console.log(`[operator-vault] EVM gas relayer rotated ${previous ?? '?'} -> ${address}`);
+      return { ok: true, address, previous, replaced };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'rotate failed' };
     }
   }
   return { ok: false, error: 'unknown op' };
