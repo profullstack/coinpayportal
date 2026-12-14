@@ -42,8 +42,9 @@ describe('key-generation', () => {
   });
 
   describe('retired seeds', () => {
-    it('ships the generation-1 fingerprints', () => {
-      expect(RETIRED_SYSTEM_MNEMONIC_FINGERPRINTS.size).toBe(7);
+    it('ships the generation-1 and generation-2 fingerprints', () => {
+      expect(RETIRED_SYSTEM_MNEMONIC_FINGERPRINTS.size).toBe(14);
+      expect(RETIRED_SYSTEM_MNEMONIC_FINGERPRINTS.has('12ad9ee24a488310')).toBe(true);
       for (const fp of RETIRED_SYSTEM_MNEMONIC_FINGERPRINTS) expect(fp).toMatch(/^[0-9a-f]{16}$/);
     });
 
@@ -90,6 +91,18 @@ describe('key-generation', () => {
     });
 
     it('reads SYSTEM_KEY_GENERATION', () => {
+      process.env.SYSTEM_KEY_GENERATION = '2';
+      expect(getSystemKeyGeneration()).toBe(2);
+    });
+
+    it('the generation sealed with the bundle wins over a lower env value', async () => {
+      const { setSealedKeyGeneration } = await import('./key-generation');
+      process.env.SYSTEM_KEY_GENERATION = '2';
+      setSealedKeyGeneration(3);
+      expect(getSystemKeyGeneration()).toBe(3);
+      process.env.SYSTEM_KEY_GENERATION = '4';
+      expect(getSystemKeyGeneration()).toBe(4);
+      setSealedKeyGeneration(null);
       process.env.SYSTEM_KEY_GENERATION = '2';
       expect(getSystemKeyGeneration()).toBe(2);
     });
