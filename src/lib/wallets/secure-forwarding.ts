@@ -1123,6 +1123,11 @@ export async function forwardPaymentSecurely(
       // fails. A stale balance or missing hash is not proof of no broadcast.
       const forwardingError = txError instanceof Error ? txError.message : String(txError);
       const existingMetadata = (payment.metadata && typeof payment.metadata === 'object') ? payment.metadata : {};
+      // A relayer forward that died mid-flight knows which legs already
+      // landed; keep them on the row so reconciliation does not have to dig
+      // through logs to avoid paying a leg twice.
+      const relayerConfirmedTxHashes =
+        txError instanceof RelayerBroadcastError ? txError.txHashes : undefined;
       console.error(`[SECURE] Forwarding outcome requires reconciliation for ${paymentId}:`, {
         error: forwardingError, merchantTxHash, platformTxHash,
       });
@@ -1138,6 +1143,9 @@ export async function forwardPaymentSecurely(
             ...(merchantTxHash ? { forwarding_merchant_tx_hash: merchantTxHash } : {}),
             ...(platformTxHash ? { forwarding_platform_tx_hash: platformTxHash } : {}),
             forwarding_error: forwardingError,
+            ...(relayerConfirmedTxHashes
+              ? { forwarding_relayer_confirmed_tx_hashes: relayerConfirmedTxHashes }
+              : {}),
             forwarding_failed_at: new Date().toISOString(),
           },
           updated_at: new Date().toISOString(),

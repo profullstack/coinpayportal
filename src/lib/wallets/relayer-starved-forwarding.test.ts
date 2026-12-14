@@ -28,7 +28,7 @@ vi.mock('@/lib/blockchain/providers', () => ({
   EthereumProvider: class {}, SolanaProvider: class {}, BitcoinProvider: class {},
 }));
 
-import { RelayerUnderfundedError } from './evm-gas';
+import { RelayerBroadcastError, RelayerUnderfundedError } from './evm-gas';
 import { forwardPaymentSecurely } from './secure-forwarding';
 import { settleForwardingMetadata } from '../payments/reconciliation';
 
@@ -129,6 +129,22 @@ describe('a sweep stopped by an empty gas relayer', () => {
     expect(db.payment.status).toBe('forwarding');
     expect((db.payment.metadata as any).reconciliation_required).toBe(true);
     expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it('records the legs a mid-flight relayer failure already landed, without falling back', async () => {
+    const db = database();
+    mocks.relay.mockRejectedValueOnce(
+      new RelayerBroadcastError('failed after 1 of 2 legs confirmed: boom', ['0xleg1']),
+    );
+
+    const result = await forwardPaymentSecurely(db.client, 'synthetic-payment');
+
+    expect(result.error).toMatch(/requires reconciliation/);
+    expect(db.payment.status).toBe('forwarding');
+    const metadata = db.payment.metadata as Record<string, any>;
+    expect(metadata.reconciliation_required).toBe(true);
+    expect(metadata.forwarding_relayer_confirmed_tx_hashes).toEqual(['0xleg1']);
+    expect(mocks.topUp).not.toHaveBeenCalled();
   });
 
   it('loses the deferral mark once a later forward succeeds', () => {
