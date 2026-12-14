@@ -122,6 +122,29 @@ describe('operator keys', () => {
     err.mockRestore();
   });
 
+  it('gas relayer: a fresh key of its own, sealed with the rest, only while unlocked', async () => {
+    const dataKey = await setUpVault();
+    await ok.sealEnvMnemonics();
+    vi.stubEnv('SYSTEM_MNEMONIC_ETH', '');
+    const FRESH = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await expect(ok.rotateGasRelayerMnemonic(() => FRESH)).rejects.toThrow(ok.OperatorKeysLockedError);
+    await ok.unlockOperatorKeys(dataKey, null);
+    const r = await ok.rotateGasRelayerMnemonic(() => FRESH);
+    expect(r).toEqual({ names: ['SYSTEM_MNEMONIC_ETH', ok.GAS_RELAYER_EVM_VAR], replaced: false });
+    expect(ok.readSystemMnemonicVar(ok.GAS_RELAYER_EVM_VAR)).toBe(FRESH);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_ETH')).toBe(PHRASE);
+    expect(JSON.stringify(db.tables.operator_sealed_secrets)).not.toContain('legal');
+    // survives a restart + unlock (it is in the sealed bundle)
+    resetUnlockStore();
+    ok.resetOperatorState();
+    const { names } = await ok.unlockOperatorKeys(dataKey, null);
+    expect(names).toContain(ok.GAS_RELAYER_EVM_VAR);
+    expect(ok.readSystemMnemonicVar(ok.GAS_RELAYER_EVM_VAR)).toBe(FRESH);
+    // never silently replaced
+    await expect(ok.rotateGasRelayerMnemonic(() => PHRASE)).rejects.toThrow('already set');
+    expect((await ok.rotateGasRelayerMnemonic(() => PHRASE, true)).replaced).toBe(true);
+  });
+
   it('a wrong data key never unlocks', async () => {
     await setUpVault();
     await ok.sealEnvMnemonics();

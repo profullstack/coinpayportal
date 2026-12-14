@@ -26,7 +26,8 @@
  * Until the operator vault is set up and the mnemonics sealed, everything
  * behaves as before (env mnemonics, ENCRYPTION_KEY per-row keys). Once sealed,
  * SYSTEM_MNEMONIC_* in the environment are ignored and a warning asks for them
- * to be removed. Nothing here generates, rotates or moves keys or funds.
+ * to be removed. Nothing here moves funds; the only key it generates is the
+ * EVM gas relayer's own (rotateGasRelayerMnemonic).
  */
 import { getSupabaseAdmin } from '../supabase/server';
 import { decrypt, encrypt } from '../crypto/encryption';
@@ -181,6 +182,41 @@ export async function sealEnvMnemonics(): Promise<{ sealed: string[] }> {
   if (error) throw new Error(`Could not store the sealed mnemonics: ${error.message}`);
   await refreshOperatorState(true);
   return { sealed: names };
+}
+
+/**
+ * The EVM gas relayer's own mnemonic. Until 2026-12 the relayer was derived
+ * from the chain's payment mnemonic (BIP44 account 1), so a leak of that
+ * mnemonic also handed out the gas float: the gen-2 relayer was emptied on
+ * 2026-11-21 and again on 2026-12-14. With this set, the relayer comes from a
+ * key of its own that never left the operator vault.
+ */
+export const GAS_RELAYER_EVM_VAR = 'SYSTEM_MNEMONIC_GAS_RELAYER_EVM';
+
+/**
+ * Give the EVM gas relayer a fresh key: needs the unlock (the whole opened set
+ * is re-sealed to the operator public key with the new entry added). Payment
+ * mnemonics are untouched. Refuses to replace an existing relayer key unless
+ * `force`, because any float left on the old relayer is then orphaned.
+ */
+export async function rotateGasRelayerMnemonic(generate: () => string, force = false): Promise<{ names: string[]; replaced: boolean }> {
+  const s = st();
+  if (s.sealed !== true || !isOperatorUnlocked() || !s.mnemonics) throw new OperatorKeysLockedError();
+  const replaced = s.mnemonics.has(GAS_RELAYER_EVM_VAR);
+  if (replaced && !force) throw new Error(`${GAS_RELAYER_EVM_VAR} already set; pass force to replace it`);
+  const fresh = generate();
+  const bundle: Record<string, string> = Object.fromEntries(s.mnemonics);
+  bundle[GAS_RELAYER_EVM_VAR] = fresh;
+  const names = Object.keys(bundle).sort();
+  for (const n of names) assertMnemonicNotRetired(bundle[n], n);
+  const sealed = await sealFor('operator', OPERATOR_SUBJECT_ID, JSON.stringify(bundle), BUNDLE_AAD);
+  const { error } = await getSupabaseAdmin()
+    .from('operator_sealed_secrets')
+    .upsert({ name: SYSTEM_MNEMONICS_ROW, sealed, meta: { names }, updated_at: new Date().toISOString() }, { onConflict: 'name' });
+  if (error) throw new Error(`Could not store the sealed mnemonics: ${error.message}`);
+  s.mnemonics.set(GAS_RELAYER_EVM_VAR, fresh);
+  console.log(`[operator-keys] ${replaced ? 'replaced' : 'added'} ${GAS_RELAYER_EVM_VAR} (${names.length} mnemonics sealed)`);
+  return { names, replaced };
 }
 
 /** Unlock: check the data key, open the mnemonics into memory for the TTL. */
