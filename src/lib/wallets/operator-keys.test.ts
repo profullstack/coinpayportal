@@ -145,6 +145,60 @@ describe('operator keys', () => {
     expect((await ok.rotateGasRelayerMnemonic(() => PHRASE, true)).replaced).toBe(true);
   });
 
+  it('rotates every payment seed to a new generation, keeping shared seeds shared', async () => {
+    const BTC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    vi.stubEnv('SYSTEM_MNEMONIC_POL', PHRASE);
+    vi.stubEnv('SYSTEM_MNEMONIC_BTC', BTC);
+    vi.stubEnv('SYSTEM_KEY_GENERATION', '2');
+    const dataKey = await setUpVault();
+    await ok.sealEnvMnemonics();
+    vi.stubEnv('SYSTEM_MNEMONIC_ETH', '');
+    const { getSystemKeyGeneration, mnemonicFingerprint } = await import('./key-generation');
+    let n = 0;
+    const gen = () => {
+      n += 1;
+      // distinct valid-looking phrases; validity is not checked here
+      return `zoo ${n} `.repeat(12).trim();
+    };
+    await expect(ok.rotateSystemKeyGeneration(gen, 3)).rejects.toThrow(ok.OperatorKeysLockedError);
+    await ok.unlockOperatorKeys(dataKey, null);
+    await expect(ok.rotateSystemKeyGeneration(gen, 2)).rejects.toThrow(/above the current 2/);
+    const RELAYER = 'evm relayer own key';
+    await ok.rotateGasRelayerMnemonic(() => RELAYER);
+    const r = await ok.rotateSystemKeyGeneration(gen, 3);
+    expect(r.generation).toBe(3);
+    expect(r.previousGeneration).toBe(2);
+    expect(r.retiredFingerprints).toEqual([mnemonicFingerprint(PHRASE), mnemonicFingerprint(BTC)].sort());
+    expect(r.groups).toEqual([['SYSTEM_MNEMONIC_BTC'], ['SYSTEM_MNEMONIC_ETH', 'SYSTEM_MNEMONIC_POL']]);
+    expect(r.addedFloatKeys.sort()).toEqual([ok.FEE_PAYER_SOL_VAR, ok.GAS_RELAYER_TRON_VAR].sort());
+    expect(getSystemKeyGeneration()).toBe(3);
+    const eth = ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_ETH');
+    expect(eth).not.toBe(PHRASE);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_POL')).toBe(eth);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_BTC')).not.toBe(BTC);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_BTC')).not.toBe(eth);
+    // the EVM relayer's own key is carried over, the new float keys are fresh
+    expect(ok.readSystemMnemonicVar(ok.GAS_RELAYER_EVM_VAR)).toBe(RELAYER);
+    expect(ok.readSystemMnemonicVar(ok.GAS_RELAYER_TRON_VAR)).toBeTruthy();
+    // the old generation stays in memory only, for draining old floats
+    expect(ok.legacyMnemonics()?.get('SYSTEM_MNEMONIC_ETH')).toBe(PHRASE);
+    expect(db.tables.operator_sealed_secrets[0].meta.generation).toBe(3);
+    expect(JSON.stringify(db.tables.operator_sealed_secrets)).not.toContain('zoo');
+    // export groups shared names under one seed
+    const exp = ok.exportSystemMnemonics();
+    expect(exp.generation).toBe(3);
+    expect(exp.groups.find((g) => g.names.includes('SYSTEM_MNEMONIC_ETH'))?.names).toEqual(['SYSTEM_MNEMONIC_ETH', 'SYSTEM_MNEMONIC_POL']);
+    // a restart: generation comes back from the sealed bundle, the legacy set does not
+    resetUnlockStore();
+    ok.resetOperatorState();
+    expect(getSystemKeyGeneration()).toBe(2);
+    await ok.unlockOperatorKeys(dataKey, null);
+    expect(getSystemKeyGeneration()).toBe(3);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_ETH')).toBe(eth);
+    expect(ok.legacyMnemonics()).toBeNull();
+    await expect(ok.rotateSystemKeyGeneration(gen, 3)).rejects.toThrow(/above the current 3/);
+  });
+
   it('a wrong data key never unlocks', async () => {
     await setUpVault();
     await ok.sealEnvMnemonics();

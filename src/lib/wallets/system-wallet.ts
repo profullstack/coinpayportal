@@ -40,6 +40,8 @@ import {
   openPaymentAddressKey,
   readSystemMnemonicVar,
   GAS_RELAYER_EVM_VAR,
+  GAS_RELAYER_TRON_VAR,
+  FEE_PAYER_SOL_VAR,
   refreshOperatorState,
   sealPaymentAddressKey,
 } from './operator-keys';
@@ -766,7 +768,10 @@ export function isUsdtTronEnabled(): boolean {
 export const TRON_RELAYER_DERIVATION_PATH = "m/44'/195'/1'/0/0";
 
 export function deriveTronRelayerWallet(): { address: string; privateKey: string } {
-  const { address, privateKey } = deriveTronWallet(getSystemMnemonic('USDT_TRON'), 0, 1);
+  // A key of its own (SYSTEM_MNEMONIC_GAS_RELAYER_TRON, sealed in the operator
+  // vault since generation 3) wins over the payment seed.
+  const mnemonic = readSystemMnemonicVar(GAS_RELAYER_TRON_VAR) || getSystemMnemonic('USDT_TRON');
+  const { address, privateKey } = deriveTronWallet(mnemonic, 0, 1);
   return { address, privateKey };
 }
 
@@ -781,10 +786,60 @@ export function deriveTronRelayerWallet(): { address: string; privateKey: string
 export const SOLANA_FEE_PAYER_DERIVATION_PATH = "m/44'/501'/0'/1'";
 
 export async function deriveSolanaFeePayer(): Promise<{ address: string; privateKey: string }> {
-  const seed = Buffer.from(mnemonicToSeedSync(getSystemMnemonic('SOL')));
+  // A key of its own (SYSTEM_MNEMONIC_FEE_PAYER_SOL, sealed in the operator
+  // vault since generation 3) wins over the SOL payment seed.
+  const mnemonic = readSystemMnemonicVar(FEE_PAYER_SOL_VAR) || getSystemMnemonic('SOL');
+  return solanaFeePayerFrom(mnemonic);
+}
+
+async function solanaFeePayerFrom(mnemonic: string): Promise<{ address: string; privateKey: string }> {
+  const seed = Buffer.from(mnemonicToSeedSync(mnemonic));
   const { key } = deriveEd25519Key(seed, SOLANA_FEE_PAYER_DERIVATION_PATH);
   const publicKey = await getEd25519PublicKey(key);
   return { address: base58Encode(publicKey), privateKey: key.toString('hex') };
+}
+
+export interface LegacyFloatKey {
+  kind: 'evm_relayer' | 'tron_relayer' | 'sol_fee_payer';
+  address: string;
+  /** hex: secp256k1 key (EVM/TRON) or the 32-byte ed25519 seed (Solana). */
+  privateKey: string;
+}
+
+/**
+ * The gas floats of a previous generation, from its mnemonics (see
+ * legacyMnemonics() in operator-keys.ts): the EVM relayer (account 1 of each
+ * distinct EVM payment seed), the TRON relayer and the Solana fee payer, as
+ * they derived from the payment seeds before they had keys of their own.
+ * Only for draining them.
+ */
+export async function deriveLegacyFloatKeys(legacy: ReadonlyMap<string, string>): Promise<LegacyFloatKey[]> {
+  const out: LegacyFloatKey[] = [];
+  const seen = new Set<string>();
+  const push = (k: LegacyFloatKey) => {
+    if (seen.has(k.kind + k.address)) return;
+    seen.add(k.kind + k.address);
+    out.push(k);
+  };
+  const get = (n: string) => legacy.get(n) || undefined;
+  // Always the payment-seed derivations: float keys of their own are carried
+  // over by a rotation, so what a payment seed derived is the older float.
+  for (const n of ['SYSTEM_MNEMONIC_ETH', 'SYSTEM_MNEMONIC_POL', 'SYSTEM_MNEMONIC_BASE', 'SYSTEM_MNEMONIC_BNB']) {
+    const m = get(n);
+    if (!m) continue;
+    const child = HDKey.fromMasterSeed(mnemonicToSeedSync(m)).derive(GAS_RELAYER_DERIVATION_PATH);
+    if (!child.privateKey) continue;
+    const hex = Buffer.from(child.privateKey).toString('hex');
+    push({ kind: 'evm_relayer', address: new ethers.Wallet(`0x${hex}`).address, privateKey: hex });
+  }
+  const tron = get('SYSTEM_MNEMONIC_TRON') || get('SYSTEM_MNEMONIC_ETH');
+  if (tron) {
+    const { address, privateKey } = deriveTronWallet(tron, 0, 1);
+    push({ kind: 'tron_relayer', address, privateKey });
+  }
+  const sol = get('SYSTEM_MNEMONIC_SOL');
+  if (sol) push({ kind: 'sol_fee_payer', ...(await solanaFeePayerFrom(sol)) });
+  return out;
 }
 
 export async function deriveSystemPaymentAddress(

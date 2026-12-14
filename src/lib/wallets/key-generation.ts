@@ -76,16 +76,38 @@ export function assertMnemonicNotRetired(mnemonic: string, label: string): void 
   if (isRetiredMnemonic(mnemonic)) throw new RetiredSystemMnemonicError(label);
 }
 
+const SEALED_GENERATION_KEY = Symbol.for('coinpay.key-generation.sealed');
+
+/**
+ * The generation recorded next to the sealed mnemonic bundle
+ * (operator_sealed_secrets.meta.generation). Set by operator-keys.ts when it
+ * reads the bundle and by a generation rotation, so the generation number
+ * travels with the seeds themselves and a rotation takes effect in the
+ * running process without waiting for an env change and a restart.
+ */
+export function setSealedKeyGeneration(n: number | null | undefined): void {
+  const g = globalThis as unknown as Record<symbol, number | undefined>;
+  g[SEALED_GENERATION_KEY] = Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 32767 ? (n as number) : undefined;
+}
+
+function sealedKeyGeneration(): number {
+  return (globalThis as unknown as Record<symbol, number | undefined>)[SEALED_GENERATION_KEY] ?? 0;
+}
+
 /**
  * Generation number of the loaded SYSTEM_MNEMONIC_* set. Recorded on every
  * address minted, so rows from a leaked generation can be found later.
+ * The higher of SYSTEM_KEY_GENERATION (env, default 1) and the generation
+ * sealed with the bundle: a stale env can never label new keys as older.
  */
 export function getSystemKeyGeneration(): number {
   const raw = process.env.SYSTEM_KEY_GENERATION;
-  if (raw === undefined || raw.trim() === '') return 1;
-  const n = Number(raw.trim());
-  if (!Number.isInteger(n) || n < 1 || n > 32767) {
-    throw new Error(`SYSTEM_KEY_GENERATION must be a positive integer, got "${raw}"`);
+  let n = 1;
+  if (raw !== undefined && raw.trim() !== '') {
+    n = Number(raw.trim());
+    if (!Number.isInteger(n) || n < 1 || n > 32767) {
+      throw new Error(`SYSTEM_KEY_GENERATION must be a positive integer, got "${raw}"`);
+    }
   }
-  return n;
+  return Math.max(n, sealedKeyGeneration());
 }

@@ -26,8 +26,9 @@
  * Until the operator vault is set up and the mnemonics sealed, everything
  * behaves as before (env mnemonics, ENCRYPTION_KEY per-row keys). Once sealed,
  * SYSTEM_MNEMONIC_* in the environment are ignored and a warning asks for them
- * to be removed. Nothing here moves funds; the only key it generates is the
- * EVM gas relayer's own (rotateGasRelayerMnemonic).
+ * to be removed. Nothing here moves funds. Keys are generated only by
+ * rotateGasRelayerMnemonic (the EVM gas relayer's own key) and
+ * rotateSystemKeyGeneration (a whole new generation of payment seeds).
  */
 import { getSupabaseAdmin } from '../supabase/server';
 import { decrypt, encrypt } from '../crypto/encryption';
@@ -46,7 +47,7 @@ import {
   unlockVault,
   VaultLockedError,
 } from '../vault/vault-service';
-import { assertMnemonicNotRetired } from './key-generation';
+import { assertMnemonicNotRetired, getSystemKeyGeneration, mnemonicFingerprint, setSealedKeyGeneration } from './key-generation';
 
 export const SYSTEM_MNEMONICS_ROW = 'system_mnemonics';
 const BUNDLE_AAD = `operator_sealed_secrets:${SYSTEM_MNEMONICS_ROW}`;
@@ -67,6 +68,8 @@ interface OperatorState {
   retiredKey: CryptoKey | null;
   envWarned: boolean;
   listening: boolean;
+  /** The previous generation's mnemonics, kept in memory only after a generation rotation so its gas floats can be drained. */
+  legacy: Map<string, string> | null;
 }
 
 const STATE_KEY = Symbol.for('coinpay.operator-keys.v1');
@@ -74,7 +77,7 @@ const STATE_KEY = Symbol.for('coinpay.operator-keys.v1');
 function st(): OperatorState {
   const g = globalThis as unknown as Record<symbol, OperatorState | undefined>;
   if (!g[STATE_KEY]) {
-    g[STATE_KEY] = { sealed: null, checkedAt: 0, mnemonics: null, handoff: null, lastAlertAt: 0, retiredKey: null, envWarned: false, listening: false };
+    g[STATE_KEY] = { sealed: null, checkedAt: 0, mnemonics: null, handoff: null, lastAlertAt: 0, retiredKey: null, envWarned: false, listening: false, legacy: null };
   }
   const s = g[STATE_KEY]!;
   if (!s.listening) {
@@ -102,6 +105,8 @@ function wipeMnemonics(): void {
   s.mnemonics?.clear();
   s.mnemonics = null;
   s.handoff = null;
+  s.legacy?.clear();
+  s.legacy = null;
 }
 
 export class OperatorKeysLockedError extends VaultLockedError {
@@ -122,12 +127,13 @@ export async function refreshOperatorState(force = false): Promise<{ sealed: boo
   if (force || s.sealed === null || Date.now() - s.checkedAt > SEALED_CHECK_TTL_MS) {
     const { data, error } = await getSupabaseAdmin()
       .from('operator_sealed_secrets')
-      .select('name')
+      .select('name, meta')
       .eq('name', SYSTEM_MNEMONICS_ROW)
       .maybeSingle();
     if (!error) {
       s.sealed = !!data;
       s.checkedAt = Date.now();
+      setSealedKeyGeneration(sealedGeneration(data?.meta));
     }
   }
   const sealed = s.sealed === true;
@@ -174,12 +180,7 @@ export async function sealEnvMnemonics(): Promise<{ sealed: string[] }> {
   const bundle = collectEnvMnemonics();
   const names = Object.keys(bundle).sort();
   if (!names.length) throw new Error('No SYSTEM_MNEMONIC_* found in the environment to seal');
-  for (const n of names) assertMnemonicNotRetired(bundle[n], n);
-  const sealed = await sealFor('operator', OPERATOR_SUBJECT_ID, JSON.stringify(bundle), BUNDLE_AAD);
-  const { error } = await getSupabaseAdmin()
-    .from('operator_sealed_secrets')
-    .upsert({ name: SYSTEM_MNEMONICS_ROW, sealed, meta: { names }, updated_at: new Date().toISOString() }, { onConflict: 'name' });
-  if (error) throw new Error(`Could not store the sealed mnemonics: ${error.message}`);
+  await storeBundle(bundle, getSystemKeyGeneration());
   await refreshOperatorState(true);
   return { sealed: names };
 }
@@ -209,14 +210,132 @@ export async function rotateGasRelayerMnemonic(generate: () => string, force = f
   bundle[GAS_RELAYER_EVM_VAR] = fresh;
   const names = Object.keys(bundle).sort();
   for (const n of names) assertMnemonicNotRetired(bundle[n], n);
-  const sealed = await sealFor('operator', OPERATOR_SUBJECT_ID, JSON.stringify(bundle), BUNDLE_AAD);
-  const { error } = await getSupabaseAdmin()
-    .from('operator_sealed_secrets')
-    .upsert({ name: SYSTEM_MNEMONICS_ROW, sealed, meta: { names }, updated_at: new Date().toISOString() }, { onConflict: 'name' });
-  if (error) throw new Error(`Could not store the sealed mnemonics: ${error.message}`);
+  await storeBundle(bundle, getSystemKeyGeneration());
   s.mnemonics.set(GAS_RELAYER_EVM_VAR, fresh);
   console.log(`[operator-keys] ${replaced ? 'replaced' : 'added'} ${GAS_RELAYER_EVM_VAR} (${names.length} mnemonics sealed)`);
   return { names, replaced };
+}
+
+/** The TRON gas relayer's own mnemonic (else it derives from the TRON/ETH payment seed, account 1). */
+export const GAS_RELAYER_TRON_VAR = 'SYSTEM_MNEMONIC_GAS_RELAYER_TRON';
+/** The Solana fee payer's own mnemonic (else it derives from the SOL payment seed, m/44'/501'/0'/1'). */
+export const FEE_PAYER_SOL_VAR = 'SYSTEM_MNEMONIC_FEE_PAYER_SOL';
+/** Keys of their own (floats), never payment seeds: a generation rotation does not touch them. */
+export const FLOAT_KEY_VARS: ReadonlySet<string> = new Set([GAS_RELAYER_EVM_VAR, GAS_RELAYER_TRON_VAR, FEE_PAYER_SOL_VAR]);
+
+function sealedGeneration(meta: unknown): number | null {
+  const g = (meta as { generation?: unknown } | null | undefined)?.generation;
+  return typeof g === 'number' && Number.isInteger(g) ? g : null;
+}
+
+/** Seal the whole bundle to the operator public key and store it with its generation. */
+async function storeBundle(bundle: Record<string, string>, generation: number): Promise<string[]> {
+  const names = Object.keys(bundle).sort();
+  for (const n of names) assertMnemonicNotRetired(bundle[n], n);
+  const sealed = await sealFor('operator', OPERATOR_SUBJECT_ID, JSON.stringify(bundle), BUNDLE_AAD);
+  const { error } = await getSupabaseAdmin()
+    .from('operator_sealed_secrets')
+    .upsert({ name: SYSTEM_MNEMONICS_ROW, sealed, meta: { names, generation }, updated_at: new Date().toISOString() }, { onConflict: 'name' });
+  if (error) throw new Error(`Could not store the sealed mnemonics: ${error.message}`);
+  return names;
+}
+
+export interface GenerationRotation {
+  generation: number;
+  previousGeneration: number;
+  /** Fingerprints of the payment seeds just retired (safe to publish; add them to key-generation.ts). */
+  retiredFingerprints: string[];
+  /** Names sharing one seed, per new seed (names only). */
+  groups: string[][];
+  /** Float keys created by this rotation (they had none of their own yet). */
+  addedFloatKeys: string[];
+}
+
+/**
+ * Rotate every payment seed to a new generation, while unlocked.
+ *
+ * Every SYSTEM_MNEMONIC_* that is not a float key gets a fresh 24-word seed;
+ * names that shared one seed (ETH, POL, BASE, USDC_*, ... on one EVM seed)
+ * share one new seed, so the derivation families behave as before. The TRON
+ * relayer and the Solana fee payer get keys of their own if they had none
+ * (until now they derived from the payment seeds, so a payment-seed leak
+ * reached their floats too). The EVM gas relayer's own key is kept.
+ *
+ * Old deposit addresses keep settling: each payment_addresses row carries its
+ * own sealed key. The old mnemonics stay in this process's memory only, until
+ * the next lock or restart, so the old relayer/fee-payer floats can be
+ * drained (exportLegacyFloatKeys). Refuses unless `nextGeneration` is above
+ * the current one, so a repeated call cannot rotate twice.
+ */
+export async function rotateSystemKeyGeneration(generate: () => string, nextGeneration: number): Promise<GenerationRotation> {
+  const s = st();
+  if (s.sealed !== true || !isOperatorUnlocked() || !s.mnemonics) throw new OperatorKeysLockedError();
+  const previousGeneration = getSystemKeyGeneration();
+  if (!Number.isInteger(nextGeneration) || nextGeneration <= previousGeneration || nextGeneration > 32767) {
+    throw new Error(`generation must be above the current ${previousGeneration}`);
+  }
+  const old = new Map(s.mnemonics);
+  const byPhrase = new Map<string, string[]>();
+  for (const [name, phrase] of old) {
+    if (FLOAT_KEY_VARS.has(name)) continue;
+    const list = byPhrase.get(phrase) ?? [];
+    list.push(name);
+    byPhrase.set(phrase, list);
+  }
+  if (!byPhrase.size) throw new Error('No payment seeds to rotate');
+  const bundle: Record<string, string> = {};
+  const fresh = new Set<string>();
+  const oldPhrases = new Set(old.values());
+  const groups: string[][] = [];
+  for (const names of byPhrase.values()) {
+    let phrase = generate();
+    while (fresh.has(phrase) || oldPhrases.has(phrase)) phrase = generate();
+    fresh.add(phrase);
+    for (const n of names) bundle[n] = phrase;
+    groups.push([...names].sort());
+  }
+  const addedFloatKeys: string[] = [];
+  for (const name of FLOAT_KEY_VARS) {
+    const existing = old.get(name);
+    if (existing) {
+      bundle[name] = existing;
+    } else {
+      bundle[name] = generate();
+      addedFloatKeys.push(name);
+    }
+  }
+  await storeBundle(bundle, nextGeneration);
+  setSealedKeyGeneration(nextGeneration);
+  s.legacy?.clear();
+  s.legacy = old;
+  s.mnemonics = new Map(Object.entries(bundle));
+  const retiredFingerprints = [...byPhrase.keys()].map(mnemonicFingerprint).sort();
+  console.log(
+    `[operator-keys] rotated payment seeds to generation ${nextGeneration} (${groups.length} seeds, ${Object.keys(bundle).length} names; retired ${retiredFingerprints.join(',')})`,
+  );
+  return { generation: nextGeneration, previousGeneration, retiredFingerprints, groups: groups.sort((a, b) => a[0].localeCompare(b[0])), addedFloatKeys };
+}
+
+/** The previous generation's mnemonics after a rotation in this process (null otherwise). Only for draining old floats. */
+export function legacyMnemonics(): ReadonlyMap<string, string> | null {
+  const s = st();
+  return isOperatorUnlocked() ? s.legacy : null;
+}
+
+/** The opened bundle grouped by seed, for a backup over the handoff socket. Needs the unlock. */
+export function exportSystemMnemonics(): { generation: number; groups: Array<{ names: string[]; mnemonic: string }> } {
+  const s = st();
+  if (s.sealed !== true || !isOperatorUnlocked() || !s.mnemonics) throw new OperatorKeysLockedError();
+  const byPhrase = new Map<string, string[]>();
+  for (const [name, phrase] of s.mnemonics) {
+    const list = byPhrase.get(phrase) ?? [];
+    list.push(name);
+    byPhrase.set(phrase, list);
+  }
+  return {
+    generation: getSystemKeyGeneration(),
+    groups: [...byPhrase.entries()].map(([mnemonic, names]) => ({ names: names.sort(), mnemonic })).sort((a, b) => a.names[0].localeCompare(b.names[0])),
+  };
 }
 
 /** Unlock: check the data key, open the mnemonics into memory for the TTL. */
@@ -225,11 +344,12 @@ export async function unlockOperatorKeys(dataKeyB64: string, ttlMs?: number | nu
   try {
     const { data, error } = await getSupabaseAdmin()
       .from('operator_sealed_secrets')
-      .select('sealed')
+      .select('sealed, meta')
       .eq('name', SYSTEM_MNEMONICS_ROW)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data?.sealed) throw new Error('No sealed mnemonics yet: run setup first');
+    setSealedKeyGeneration(sealedGeneration(data.meta));
     const bundle = JSON.parse(await openFor('operator', OPERATOR_SUBJECT_ID, data.sealed as string, BUNDLE_AAD)) as Record<string, string>;
     for (const [k, v] of Object.entries(bundle)) assertMnemonicNotRetired(v, k);
     const s = st();
@@ -601,6 +721,7 @@ export function resetOperatorState(): void {
   s.lastAlertAt = 0;
   s.retiredKey = null;
   s.envWarned = false;
+  setSealedKeyGeneration(null);
 }
 
 export const FORWARDING_LOCKED_RETRY_MS = 15 * 60_000;

@@ -17,19 +17,50 @@ const keys = vi.hoisted(() => ({
     keys.relayer = '0xNEW';
     return { names: [], replaced: force };
   }),
+  legacy: null as Map<string, string> | null,
+  purged: [] as Array<{ table: string; filters: unknown[] }>,
+  rotateGen: vi.fn(async (_g: () => string, n: number) => ({
+    generation: n,
+    previousGeneration: n - 1,
+    retiredFingerprints: ['00000000000000aa'],
+    groups: [['SYSTEM_MNEMONIC_ETH']],
+    addedFloatKeys: [],
+  })),
 }));
 vi.mock('./operator-keys', () => ({
   operatorHandoffExport: () => keys.current,
   unlockOperatorKeys: keys.unlockOperatorKeys,
   rotateGasRelayerMnemonic: keys.rotate,
+  rotateSystemKeyGeneration: keys.rotateGen,
+  legacyMnemonics: () => keys.legacy,
+  exportSystemMnemonics: () => ({ generation: 3, groups: [{ names: ['SYSTEM_MNEMONIC_ETH'], mnemonic: 'm' }] }),
 }));
 vi.mock('./address-pool', () => ({ refillAddressPool: vi.fn(async () => ({})) }));
 vi.mock('./system-wallet', () => ({
   deriveSystemPaymentAddress: vi.fn(),
   deriveGasRelayerWallet: () => ({ address: keys.relayer, privateKey: '' }),
   generateSystemMnemonic: () => 'x',
+  deriveTronRelayerWallet: () => ({ address: 'TNEW', privateKey: 'tk' }),
+  deriveSolanaFeePayer: async () => ({ address: 'SolNew', privateKey: 'sk' }),
+  deriveLegacyFloatKeys: async () => [{ kind: 'evm_relayer', address: '0xOLDR', privateKey: 'ok' }],
 }));
-vi.mock('../supabase/server', () => ({ getSupabaseAdmin: () => ({}) }));
+vi.mock('../supabase/server', () => ({
+  getSupabaseAdmin: () => ({
+    from: (table: string) => {
+      const filters: unknown[] = [];
+      const q: any = {
+        delete: () => q,
+        is: (...a: unknown[]) => (filters.push(['is', ...a]), q),
+        lt: (...a: unknown[]) => (filters.push(['lt', ...a]), q),
+        select: async () => {
+          keys.purged.push({ table, filters });
+          return { data: [{ id: 1 }, { id: 2 }], error: null };
+        },
+      };
+      return q;
+    },
+  }),
+}));
 
 import { handleHandoffRequest, startOperatorHandoffSocket } from './operator-handoff';
 
@@ -44,6 +75,36 @@ describe('operator handoff', () => {
     expect(keys.rotate).toHaveBeenCalledWith(expect.any(Function), false);
     keys.rotate.mockRejectedValueOnce(new Error('locked'));
     expect(await handleHandoffRequest('{"op":"rotate-gas-relayer","force":true}')).toEqual({ ok: false, error: 'locked' });
+  });
+
+  it('rotate-generation rotates, purges older unclaimed pool rows and reports public info only', async () => {
+    const r: any = await handleHandoffRequest('{"op":"rotate-generation","generation":3}');
+    expect(r.ok).toBe(true);
+    expect(keys.rotateGen).toHaveBeenCalledWith(expect.any(Function), 3);
+    expect(r.retired_fingerprints).toEqual(['00000000000000aa']);
+    expect(r.pool_purged).toBe(2);
+    expect(r.floats).toEqual({ evm_relayer: '0xNEW', tron_relayer: 'TNEW', sol_fee_payer: 'SolNew' });
+    expect(keys.purged).toEqual([{ table: 'operator_address_pool', filters: [['is', 'claimed_at', null], ['lt', 'key_generation', 3]] }]);
+    expect(JSON.stringify(r)).not.toMatch(/private|mnemonic/);
+    keys.rotateGen.mockRejectedValueOnce(new Error('generation must be above the current 3'));
+    expect(await handleHandoffRequest('{"op":"rotate-generation","generation":3}')).toEqual({ ok: false, error: 'generation must be above the current 3' });
+  });
+
+  it('export-legacy-floats needs a rotation in this process', async () => {
+    expect((await handleHandoffRequest('{"op":"export-legacy-floats"}')).ok).toBe(false);
+    keys.legacy = new Map([['SYSTEM_MNEMONIC_ETH', 'old']]);
+    expect(await handleHandoffRequest('{"op":"export-legacy-floats"}')).toEqual({
+      ok: true,
+      floats: [{ kind: 'evm_relayer', address: '0xOLDR', private_key: 'ok' }],
+    });
+    keys.legacy = null;
+  });
+
+  it('export-system-keys returns the seeds and float keys for the backup', async () => {
+    const r: any = await handleHandoffRequest('{"op":"export-system-keys"}');
+    expect(r.ok).toBe(true);
+    expect(r.groups).toEqual([{ names: ['SYSTEM_MNEMONIC_ETH'], mnemonic: 'm' }]);
+    expect(r.floats.map((f: any) => f.kind)).toEqual(['evm_relayer', 'tron_relayer', 'sol_fee_payer']);
   });
 
   it('export answers locked while locked', async () => {
