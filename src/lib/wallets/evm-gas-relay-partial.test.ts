@@ -6,14 +6,20 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  transferFromCalls: [] as Array<{ to: string; amount: bigint; nonce?: number }>,
-  permitNonces: [] as Array<number | undefined>,
-  failOnLeg: 2,
-  // Generated per run: a 20/32-byte hex literal reads as a credential to scanners.
-  token: '0x' + Array.from({ length: 20 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join(''),
-  ownerKey: Array.from({ length: 32 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join(''),
-}));
+const mocks = vi.hoisted(() => {
+  const hex = (bytes: number) =>
+    Array.from(globalThis.crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('');
+  return {
+    transferFromCalls: [] as Array<{ to: string; amount: bigint; nonce?: number }>,
+    permitNonces: [] as Array<number | undefined>,
+    failOnLeg: 2,
+    // Generated per run: a 20/32-byte hex literal reads as a credential to scanners.
+    token: '0x' + hex(20),
+    ownerKey: hex(32),
+  };
+});
 
 vi.mock('./system-wallet', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./system-wallet')>();
@@ -21,7 +27,10 @@ vi.mock('./system-wallet', async (importOriginal) => {
   const key = randomBytes(32).toString('hex');
   return {
     ...actual,
-    deriveGasRelayerWallet: vi.fn(() => ({ address: '0x1111111111111111111111111111111111111111', privateKey: key })),
+    deriveGasRelayerWallet: vi.fn(() => ({
+      address: '0x1111111111111111111111111111111111111111',
+      privateKey: key,
+    })),
   };
 });
 
@@ -29,15 +38,32 @@ vi.mock('ethers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('ethers')>();
   const real = actual.ethers;
   const TOKEN = real.getAddress(mocks.token);
-  const domainHash = real.TypedDataEncoder.hashDomain({ name: 'USD Coin', version: '2', chainId: 137n, verifyingContract: TOKEN });
+  const domainHash = real.TypedDataEncoder.hashDomain({
+    name: 'USD Coin',
+    version: '2',
+    chainId: 137n,
+    verifyingContract: TOKEN,
+  });
   class FakeContract {
     constructor(public target: string) {}
-    connect() { return this; }
-    async getAddress() { return this.target; }
-    async name() { return 'USD Coin'; }
-    async version() { return '2'; }
-    async DOMAIN_SEPARATOR() { return domainHash; }
-    async nonces() { return 0n; }
+    connect() {
+      return this;
+    }
+    async getAddress() {
+      return this.target;
+    }
+    async name() {
+      return 'USD Coin';
+    }
+    async version() {
+      return '2';
+    }
+    async DOMAIN_SEPARATOR() {
+      return domainHash;
+    }
+    async nonces() {
+      return 0n;
+    }
     async permit(...args: any[]) {
       mocks.permitNonces.push(args[7]?.nonce);
       return { hash: '0xpermit', wait: async () => ({ status: 1, gasUsed: 1n, gasPrice: 1n }) };
