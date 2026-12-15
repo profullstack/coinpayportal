@@ -43,6 +43,7 @@ export default function NewFundraiserPage() {
         <h1 className="mt-3 text-3xl font-bold text-white">Start a fundraiser</h1>
         <p className="mt-2 text-gray-400">
           Donations are paid to one of your CoinPay businesses, in any coin it has a wallet for (or PayPal, if connected).
+          Every fundraiser is reviewed before it goes public, usually within a day.
         </p>
 
         <div className="mt-8 rounded-2xl bg-gray-800/60 border border-gray-700 p-6">
@@ -58,7 +59,7 @@ export default function NewFundraiserPage() {
           ) : (
             <FundraiserForm
               initial={EMPTY_FORM}
-              submitLabel="Publish fundraiser"
+              submitLabel="Submit for review"
               onSubmit={async (v) => {
                 const r = await authFetch(
                   '/api/fundraisers',

@@ -4,6 +4,25 @@ GoFundMe-style campaigns at `https://coinpayportal.com/fund`. An organizer start
 their businesses; donors give any coin that business has a wallet for, or PayPal, through hosted
 checkout. Money settles to the organizer's wallets like any CoinPay payment (standard platform fee).
 
+## Review (approval before public)
+
+Every campaign starts as `pending_review`: hidden everywhere (its page, the list, the sitemap and the
+donate/updates APIs all 404) and unable to take money. Admins get an ops alert per submission and
+work the queue at `/admin/fundraisers`.
+
+| Status | Who sets it | Public | Takes donations |
+| --- | --- | --- | --- |
+| `pending_review` | create, organizer resubmit, content edit of a live campaign, admin restore | no | no |
+| `active` | admin approve; organizer resume after approval | yes | yes |
+| `paused` / `closed` | organizer (after approval; `closed` also withdraws one in review) | yes | no |
+| `rejected` | admin reject (note required, emailed) | no | no |
+| `removed` | admin takedown (reason required, emailed) | no | no |
+
+Editing `title`, `summary`, `story`, `beneficiary`, `category` or `image_url` on an `active`/`paused`
+campaign sends it back to `pending_review`, so an approved page cannot be swapped for another.
+Goal and end date edits do not. Admin API: `GET /api/admin/fundraisers?status=`,
+`POST /api/admin/fundraisers/:slug {action: approve|reject|remove|restore, note}`.
+
 ## Pages
 
 | Path | Who | What |
@@ -12,7 +31,8 @@ checkout. Money settles to the organizer's wallets like any CoinPay payment (sta
 | `/fund/<slug>` | anyone | Story, goal, progress, donor wall, updates, donate box, share links |
 | `/fund/new` | signed in | Create a campaign (pick the receiving business) |
 | `/fund/mine` | signed in | Your campaigns |
-| `/fund/<slug>/manage` | organizer | Edit, pause/close, post updates, donor list + CSV |
+| `/fund/<slug>/manage` | organizer | Review status, edit, resubmit, pause/close, post updates, donor list + CSV |
+| `/admin/fundraisers` | admin | Review queue: approve, reject, remove, restore |
 
 `/fund/<slug>` is exempt from the cloud gate (`PAYER_PATHS`) so donors on VPNs and link-preview bots
 are not charged a 402.
@@ -48,12 +68,12 @@ The organizer also gets the normal payment webhooks; `data.property` is `fund/<s
 
 ## Moderation
 
-Owners can pause or close. Only an admin (`merchants.is_admin`) can set or lift `removed`, which hides
-the campaign everywhere. Each page has a "Report this fundraiser" mail link to support.
+See Review above. Each public page also has a "Report this fundraiser" mail link to support; an admin
+can remove a live campaign from `/admin/fundraisers`.
 
 ## SDK / CLI / MCP
 
-`@profullstack/coinpay` 0.33.0: `coinpay fund list|get|create|edit|pause|resume|close|update|donations|donate`,
+`@profullstack/coinpay` 0.34.0: `coinpay fund list|get|create|edit|pause|resume|close|resubmit|withdraw|update|donations|donate`,
 SDK functions in `src/fundraisers.js`, MCP tools `fundraiser_*`.
 
-Migration: `supabase/migrations/20261215120000_fundraisers.sql` (apply by psql on dev2).
+Migrations: `20261215120000_fundraisers.sql`, `20261215140000_fundraiser_review.sql` (applied by psql on dev2).

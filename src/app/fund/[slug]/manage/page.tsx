@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { authFetch, getAuthToken } from '@/lib/auth/client';
 import FundraiserForm, { formToBody, inputClass, type FundraiserFormValues } from '@/components/fundraisers/FundraiserForm';
 import { ProgressBar, formatUsd } from '@/components/fundraisers/FundraiserCard';
-import type { PublicFundraiser } from '@/lib/fundraisers/service';
+import type { ManagerFundraiser } from '@/lib/fundraisers/service';
 
 interface Donation {
   id: string;
@@ -21,7 +21,16 @@ interface Donation {
   paid_at: string | null;
 }
 
-function toForm(f: PublicFundraiser): FundraiserFormValues {
+const STATUS_LABELS: Record<string, string> = {
+  pending_review: 'In review',
+  active: 'Live',
+  paused: 'Paused',
+  closed: 'Ended',
+  rejected: 'Changes needed',
+  removed: 'Removed',
+};
+
+function toForm(f: ManagerFundraiser): FundraiserFormValues {
   return {
     title: f.title,
     goal_usd: String(f.goal_usd),
@@ -38,10 +47,10 @@ export default function ManageFundraiserPage({ params }: { params: Promise<{ slu
   const { slug } = use(params);
   const router = useRouter();
   const created = useSearchParams().get('created') === '1';
-  const [f, setF] = useState<PublicFundraiser | null>(null);
+  const [f, setF] = useState<ManagerFundraiser | null>(null);
   const [donations, setDonations] = useState<Donation[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState(created ? 'Your fundraiser is live. Share the link to start collecting donations.' : '');
+  const [notice, setNotice] = useState(created ? 'Submitted! We will email you once it is approved and public.' : '');
   const [update, setUpdate] = useState('');
   const [copied, setCopied] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -76,7 +85,7 @@ export default function ManageFundraiserPage({ params }: { params: Promise<{ slu
     if (!r) return 'Please sign in again';
     if (!r.response.ok || !r.data.success) return r.data.error || 'Update failed';
     setF(r.data.fundraiser);
-    setNotice('Saved.');
+    setNotice(r.data.message || 'Saved.');
     return null;
   }
 
@@ -131,10 +140,35 @@ export default function ManageFundraiserPage({ params }: { params: Promise<{ slu
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold text-white">{f.title}</h1>
-            <p className="text-gray-400 text-sm">Status: <span className="text-gray-200">{f.status}</span></p>
+            <p className="text-gray-400 text-sm">Status: <span className="text-gray-200">{STATUS_LABELS[f.status] ?? f.status}</span></p>
           </div>
-          <Link href={`/fund/${f.slug}`} className="px-4 py-2 rounded-xl border border-gray-600 text-gray-100 hover:border-purple-500">View page</Link>
+          {['active', 'paused', 'closed'].includes(f.status) && (
+            <Link href={`/fund/${f.slug}`} className="px-4 py-2 rounded-xl border border-gray-600 text-gray-100 hover:border-purple-500">View page</Link>
+          )}
         </div>
+        {f.status === 'pending_review' && (
+          <div className="rounded-xl border border-sky-500/50 bg-sky-900/30 p-4 text-sky-100" data-testid="review-banner">
+            <p className="font-semibold">In review</p>
+            <p className="text-sm mt-1">
+              CoinPay reviews every fundraiser before it goes public, usually within a day. Until then the page is hidden and
+              cannot take donations. You will get an email when it is approved.
+            </p>
+          </div>
+        )}
+        {f.status === 'rejected' && (
+          <div className="rounded-xl border border-amber-500/50 bg-amber-900/30 p-4 text-amber-100" data-testid="rejected-banner">
+            <p className="font-semibold">Changes needed</p>
+            {f.review_note && <p className="text-sm mt-1">Reviewer note: {f.review_note}</p>}
+            <p className="text-sm mt-1">Edit the fundraiser below, then resubmit it for review.</p>
+          </div>
+        )}
+        {f.status === 'removed' && (
+          <div className="rounded-xl border border-red-500/50 bg-red-900/30 p-4 text-red-100">
+            <p className="font-semibold">Removed by CoinPay</p>
+            {f.review_note && <p className="text-sm mt-1">Reason: {f.review_note}</p>}
+            <p className="text-sm mt-1">Contact support@coinpayportal.com if you think this is a mistake.</p>
+          </div>
+        )}
         {notice && <div className="rounded-xl border border-emerald-500/50 bg-emerald-900/30 p-3 text-emerald-100">{notice}</div>}
         {error && <div className="rounded-xl border border-red-500/50 bg-red-900/30 p-3 text-red-100">{error}</div>}
 
@@ -155,22 +189,37 @@ export default function ManageFundraiserPage({ params }: { params: Promise<{ slu
               {copied ? 'Copied' : 'Copy link'}
             </button>
           </div>
-          {f.status !== 'removed' && (
+          {(f.status === 'paused' || f.status === 'closed') && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {f.status !== 'active' && (
-                <button onClick={() => patch({ status: 'active' })} className="px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-200 text-sm">Reopen</button>
-              )}
-              {f.status === 'active' && (
-                <button onClick={() => patch({ status: 'paused' })} className="px-3 py-1.5 rounded-lg border border-yellow-600 text-yellow-200 text-sm">Pause donations</button>
-              )}
-              {f.status !== 'closed' && (
-                <button
-                  onClick={() => confirm('End this fundraiser? Donations stop; the page stays up.') && patch({ status: 'closed' })}
-                  className="px-3 py-1.5 rounded-lg border border-red-700 text-red-200 text-sm"
-                >
-                  End fundraiser
-                </button>
-              )}
+              <button onClick={() => patch({ status: 'active' })} className="px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-200 text-sm">Reopen</button>
+            </div>
+          )}
+          {f.status === 'active' && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button onClick={() => patch({ status: 'paused' })} className="px-3 py-1.5 rounded-lg border border-yellow-600 text-yellow-200 text-sm">Pause donations</button>
+              <button
+                onClick={() => confirm('End this fundraiser? Donations stop; the page stays up.') && patch({ status: 'closed' })}
+                className="px-3 py-1.5 rounded-lg border border-red-700 text-red-200 text-sm"
+              >
+                End fundraiser
+              </button>
+            </div>
+          )}
+          {f.status === 'rejected' && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button onClick={() => patch({ status: 'pending_review' })} className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-sm" data-testid="resubmit">
+                Resubmit for review
+              </button>
+            </div>
+          )}
+          {f.status === 'pending_review' && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                onClick={() => confirm('Withdraw this fundraiser from review?') && patch({ status: 'closed' })}
+                className="px-3 py-1.5 rounded-lg border border-gray-600 text-gray-300 text-sm"
+              >
+                Withdraw
+              </button>
             </div>
           )}
         </section>
@@ -218,7 +267,13 @@ export default function ManageFundraiserPage({ params }: { params: Promise<{ slu
 
         {f.status !== 'removed' && (
           <section className="rounded-2xl bg-gray-800/60 border border-gray-700 p-5">
-            <h2 className="text-lg font-semibold text-white mb-4">Edit fundraiser</h2>
+            <h2 className="text-lg font-semibold text-white mb-1">Edit fundraiser</h2>
+            {['active', 'paused'].includes(f.status) && (
+              <p className="text-sm text-gray-400 mb-4">
+                Changing the title, summary, story, beneficiary, category or image sends the fundraiser back to review and hides it
+                until it is approved again. Goal and end date changes do not.
+              </p>
+            )}
             <FundraiserForm key={formKey} initial={toForm(f)} submitLabel="Save changes" onSubmit={(v) => patch(formToBody(v))} />
           </section>
         )}

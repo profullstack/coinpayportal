@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { getClientIp } from '@/lib/web-wallet/client-ip';
 import { createDonationCheckout, loadFundraiserBySlug } from '@/lib/fundraisers/service';
-import { validateDonationInput } from '@/lib/fundraisers/validate';
+import { PUBLIC_STATUSES, validateDonationInput } from '@/lib/fundraisers/validate';
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
 
   const { slug } = await params;
   const fundraiser = await loadFundraiserBySlug(supabase, slug);
-  if (!fundraiser || fundraiser.status === 'removed') {
+  if (!fundraiser || !PUBLIC_STATUSES.includes(fundraiser.status)) {
     return NextResponse.json({ success: false, error: 'Fundraiser not found' }, { status: 404 });
   }
 

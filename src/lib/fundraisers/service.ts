@@ -30,14 +30,17 @@ export interface FundraiserRow {
   goal_usd: number | string;
   raised_usd: number | string;
   donation_count: number;
-  status: 'active' | 'paused' | 'closed' | 'removed';
+  status: 'pending_review' | 'active' | 'paused' | 'closed' | 'rejected' | 'removed';
   ends_at: string | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  submitted_at: string;
   created_at: string;
   updated_at: string;
 }
 
 export const FUNDRAISER_COLUMNS =
-  'id, slug, merchant_id, business_id, title, summary, story, beneficiary, category, image_url, goal_usd, raised_usd, donation_count, status, ends_at, created_at, updated_at';
+  'id, slug, merchant_id, business_id, title, summary, story, beneficiary, category, image_url, goal_usd, raised_usd, donation_count, status, ends_at, review_note, reviewed_at, submitted_at, created_at, updated_at';
 
 export function appUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || 'https://coinpayportal.com').replace(/\/$/, '');
@@ -69,6 +72,18 @@ export function publicFundraiser(row: FundraiserRow, organizer: string | null) {
   };
 }
 export type PublicFundraiser = ReturnType<typeof publicFundraiser>;
+
+/** What the organizer (and admins) see: the public view plus review state. */
+export function managerFundraiser(row: FundraiserRow, organizer: string | null) {
+  return {
+    ...publicFundraiser(row, organizer),
+    business_id: row.business_id,
+    review_note: row.review_note,
+    reviewed_at: row.reviewed_at,
+    submitted_at: row.submitted_at,
+  };
+}
+export type ManagerFundraiser = ReturnType<typeof managerFundraiser>;
 
 export async function loadFundraiserBySlug(supabase: SupabaseClient, slug: string): Promise<FundraiserRow | null> {
   const { data } = await supabase.from('fundraisers').select(FUNDRAISER_COLUMNS).eq('slug', slug).maybeSingle();

@@ -2,6 +2,10 @@
  * Fundraisers: GoFundMe-style campaigns. Donors give in any coin the
  * organizer's business receives, or PayPal; funds settle to that business.
  *
+ * New campaigns start in review (status `pending_review`) and go public only
+ * when a CoinPay admin approves them; editing a live campaign's story, title,
+ * summary, beneficiary, category or image sends it back to review.
+ *
  * Reads (list, get, donate) are public. Creating, editing, posting updates and
  * reading donor emails need a session token or that business's API key.
  */
@@ -47,7 +51,10 @@ export async function createFundraiser(client, { businessId, title, goalUsd, sto
   return data.fundraiser;
 }
 
-/** Edit fields or set status: 'active' | 'paused' | 'closed'. */
+/**
+ * Edit fields or set status. After approval: 'active' | 'paused' | 'closed'.
+ * A rejected campaign is resubmitted with 'pending_review'; one in review is withdrawn with 'closed'.
+ */
 export async function updateFundraiser(client, slug, { title, goalUsd, story, summary, beneficiary, category, imageUrl, endsAt, status } = {}) {
   const body = {};
   if (title !== undefined) body.title = title;

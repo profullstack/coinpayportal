@@ -6,10 +6,12 @@ import { verifyBusinessAccess } from '@/lib/wallets/supported-coins';
 import { callerFrom } from '@/lib/fundraisers/access';
 import {
   FUNDRAISER_COLUMNS,
+  managerFundraiser,
   publicFundraiser,
   uniqueSlug,
   type FundraiserRow,
 } from '@/lib/fundraisers/service';
+import { notifyAdminsOfSubmission } from '@/lib/fundraisers/notify';
 import { FUNDRAISER_CATEGORIES, isValidSlug, slugify, validateFundraiserFields } from '@/lib/fundraisers/validate';
 
 function db(): SupabaseClient | null {
@@ -48,7 +50,7 @@ export async function GET(request: NextRequest) {
     const names = await organizerNames(supabase, rows);
     return NextResponse.json({
       success: true,
-      fundraisers: rows.map((r) => ({ ...publicFundraiser(r, names.get(r.business_id) ?? null), business_id: r.business_id })),
+      fundraisers: rows.map((r) => managerFundraiser(r, names.get(r.business_id) ?? null)),
     });
   }
 
@@ -155,7 +157,9 @@ export async function POST(request: NextRequest) {
       slug,
       merchant_id: business.merchant_id || caller.merchantId,
       business_id: business.id,
-      status: 'active',
+      // Nothing is public or takes money until an admin approves it.
+      status: 'pending_review',
+      submitted_at: new Date().toISOString(),
     })
     .select(FUNDRAISER_COLUMNS)
     .single();
@@ -163,8 +167,13 @@ export async function POST(request: NextRequest) {
     console.error('[Fundraisers] insert failed:', error);
     return NextResponse.json({ success: false, error: 'Failed to create fundraiser' }, { status: 500 });
   }
+  await notifyAdminsOfSubmission(supabase, row as FundraiserRow, business.name);
   return NextResponse.json(
-    { success: true, fundraiser: { ...publicFundraiser(row as FundraiserRow, business.name), business_id: business.id } },
+    {
+      success: true,
+      fundraiser: managerFundraiser(row as FundraiserRow, business.name),
+      message: 'Submitted for review. It goes public once CoinPay approves it, usually within a day.',
+    },
     { status: 201 }
   );
 }

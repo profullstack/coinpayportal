@@ -13,7 +13,11 @@ export interface Fundraiser {
   raised_usd: number;
   percent: number;
   donation_count: number;
-  status: 'active' | 'paused' | 'closed' | 'removed';
+  status: 'pending_review' | 'active' | 'paused' | 'closed' | 'rejected' | 'removed';
+  /** Organizer/admin views only. */
+  review_note?: string | null;
+  reviewed_at?: string | null;
+  submitted_at?: string;
   accepting_donations: boolean;
   ends_at: string | null;
   organizer: string | null;
@@ -67,7 +71,7 @@ export function createFundraiser(
 export function updateFundraiser(
   client: CoinPayClient,
   slug: string,
-  input: FundraiserFieldsInput & { status?: 'active' | 'paused' | 'closed' }
+  input: FundraiserFieldsInput & { status?: 'active' | 'paused' | 'closed' | 'pending_review' }
 ): Promise<Fundraiser>;
 export function postFundraiserUpdate(client: CoinPayClient, slug: string, text: string): Promise<{ id: string; body: string; created_at: string }>;
 export function listFundraiserDonations(client: CoinPayClient, slug: string, opts?: { status?: 'paid' | 'pending' }): Promise<FundraiserDonation[]>;
