@@ -6,7 +6,6 @@ import ShareButtons from '@/components/fundraisers/ShareButtons';
 import { CATEGORY_LABELS, ProgressBar, formatUsd } from '@/components/fundraisers/FundraiserCard';
 import { getFundraiserPage } from '@/lib/fundraisers/page-data';
 import { isValidSlug } from '@/lib/fundraisers/validate';
-import { serializeJsonLd } from '@/lib/seo/json-ld';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,15 +54,6 @@ export default async function FundraiserPage({ params, searchParams }: Props) {
     .map((p) => p.trim())
     .filter(Boolean);
 
-  const ldJson = {
-    '@context': 'https://schema.org',
-    '@type': 'DonateAction',
-    name: f.title,
-    description: f.summary || undefined,
-    url: f.url,
-    recipient: f.organizer ? { '@type': 'Organization', name: f.organizer } : undefined,
-  };
-
   const stats = (
     <div>
       <p className="text-3xl font-bold text-white" data-testid="raised">
@@ -80,7 +70,6 @@ export default async function FundraiserPage({ params, searchParams }: Props) {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900 to-gray-900 py-10 px-4">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(ldJson) }} />
       <div className="max-w-6xl mx-auto">
         <Link href="/fund" className="text-sm text-purple-300 hover:text-purple-200">
           ← All fundraisers

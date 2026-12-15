@@ -34,12 +34,14 @@ export default function DonateForm({ slug, disabled }: { slug: string; disabled?
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.checkout_url) {
+      const sessionId = typeof data.session_id === 'string' && /^cs_[A-Za-z0-9]{16,64}$/.test(data.session_id) ? data.session_id : null;
+      if (!res.ok || !sessionId) {
         setError(data.error || 'Could not start the donation. Please try again.');
         setBusy(false);
         return;
       }
-      window.location.href = data.checkout_url;
+      // Same-origin hosted checkout only; never follow a URL from the response.
+      window.location.assign(`/checkout/${sessionId}`);
     } catch {
       setError('Network error. Please try again.');
       setBusy(false);
