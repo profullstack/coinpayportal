@@ -98,6 +98,7 @@ describe('judgeCloudClient', () => {
       '/contractor/yZfnIAHabcdefghijklmnopqrstuvwxyz0123456789',
       '/contractor/yZfnIAHabcdefghijklmnopqrstuvwxyz0123456789/invoices/6f1c2d3e-0000-4000-8000-000000000001',
       '/sign/yZfnIAHabcdefghijklmnopqrstuvwxyz0123456789',
+      '/fund/help-maria-rebuild',
     ]) {
       expect(judgeCloudClient(req({ 'x-forwarded-for': CLOUD_IP }), path)).toMatchObject({ charge: false, reason: 'payer page' });
     }

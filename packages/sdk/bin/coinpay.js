@@ -49,6 +49,15 @@ import {
   invoiceProjectTime,
 } from '../src/projects.js';
 import {
+  listFundraisers,
+  getFundraiser,
+  createFundraiser,
+  updateFundraiser,
+  postFundraiserUpdate,
+  listFundraiserDonations,
+  donateToFundraiser,
+} from '../src/fundraisers.js';
+import {
   listContractors,
   getContractor,
   addContractor,
@@ -233,6 +242,9 @@ const BOOLEAN_FLAGS = new Set([
   'create',
   // projects, time, client portal
   'non-billable',
+  // fundraisers
+  'mine',
+  'anonymous',
   'unbilled',
   'archived',
   'revoke',
@@ -590,6 +602,16 @@ ${colors.cyan}Commands:${colors.reset}
     create                --name, [--client-id] [--rate 120] [--budget 40]
     get <id>              Hours, unbilled, billed and paid
     invoice <id>          Bill unbilled time as a draft invoice
+
+  ${colors.bright}fund${colors.reset}                    Fundraisers (GoFundMe-style; donors pay any coin or PayPal)
+    list                  Public campaigns [--category medical] [--q text] | --mine
+    get <slug>            Raised, goal, recent donations and updates
+    create                --title "..." --goal 5000 [--business-id] [--story-file f.md] [--summary] [--category] [--image-url] [--ends YYYY-MM-DD]
+    edit <slug>           [--title] [--goal] [--story-file] [--summary] [--category] [--image-url] [--ends]
+    pause|resume|close <slug>
+    update <slug>         --message "Progress so far..."   post an update to donors
+    donations <slug>      Donors with emails (organizer) [--status paid|pending]
+    donate <slug>         --amount 25 --email you@x.com [--name] [--message] [--anonymous]   prints the checkout link
 
   ${colors.bright}time${colors.reset}
     log                   --project <id> --minutes 90 | --hours 1.5 [--description] [--non-billable]
@@ -1714,6 +1736,117 @@ async function handlePayRun(subcommand, args, flags) {
     }
     default:
       usageExit('coinpay payrun <list|create|get|pay|record|delete>');
+  }
+}
+
+function fundUsage(msg) {
+  print.error(msg);
+  process.exit(1);
+}
+
+function printFundraiser(f) {
+  const usd = (n) => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  print.info(`${f.title}  [${f.status}]`);
+  print.info(`  ${usd(f.raised_usd)} of ${usd(f.goal_usd)} (${f.percent}%), ${f.donation_count} donations`);
+  print.info(`  ${f.url}`);
+}
+
+async function fundFields(flags) {
+  const out = {};
+  if (flags.title !== undefined) out.title = String(flags.title);
+  if (flags.goal !== undefined) {
+    const goal = parseNonNegativeAmount(String(flags.goal));
+    if (goal === null || goal < 1) fundUsage('--goal must be an amount of at least 1 (USD)');
+    out.goalUsd = goal;
+  }
+  if (flags['story-file'] !== undefined) {
+    const { readFileSync } = await import('node:fs');
+    out.story = readFileSync(String(flags['story-file']), 'utf8');
+  } else if (flags.story !== undefined) {
+    out.story = String(flags.story);
+  }
+  if (flags.summary !== undefined) out.summary = String(flags.summary);
+  if (flags.beneficiary !== undefined) out.beneficiary = String(flags.beneficiary);
+  if (flags.category !== undefined) out.category = String(flags.category);
+  if (flags['image-url'] !== undefined) out.imageUrl = String(flags['image-url']);
+  if (flags.ends !== undefined) out.endsAt = new Date(String(flags.ends) + 'T23:59:59').toISOString();
+  return out;
+}
+
+async function handleFund(subcommand, args, flags) {
+  requireFlagValues(flags, ['business-id', 'title', 'goal', 'story', 'story-file', 'summary', 'beneficiary', 'category', 'image-url', 'ends', 'message', 'amount', 'email', 'name', 'status', 'q']);
+  const slug = args[0];
+  switch (subcommand) {
+    case 'list': {
+      const rows = flags.mine
+        ? await listFundraisers(createClient(), { mine: true })
+        : await listFundraisers(createUnauthenticatedClient(), { category: flags.category, q: flags.q });
+      if (flags.json) return print.json(rows);
+      if (!rows.length) return print.info('No fundraisers');
+      for (const f of rows) printFundraiser(f);
+      return;
+    }
+    case 'get': {
+      if (!slug) fundUsage('Usage: coinpay fund get <slug>');
+      const data = await getFundraiser(createUnauthenticatedClient(), slug);
+      if (flags.json) return print.json(data);
+      printFundraiser(data.fundraiser);
+      for (const d of data.donations.slice(0, 10)) print.info(`  + $${d.amount_usd} from ${d.name}${d.message ? ': ' + d.message : ''}`);
+      return;
+    }
+    case 'create': {
+      const fields = await fundFields(flags);
+      if (!fields.title || fields.goalUsd === undefined) fundUsage('Usage: coinpay fund create --title "..." --goal 5000 [--business-id <id>]');
+      const f = await createFundraiser(createClient(), { ...fields, businessId: flags['business-id'] });
+      if (flags.json) return print.json(f);
+      print.success('Fundraiser live: ' + f.url);
+      return;
+    }
+    case 'edit': {
+      if (!slug) fundUsage('Usage: coinpay fund edit <slug> [--title] [--goal] ...');
+      const f = await updateFundraiser(createClient(), slug, await fundFields(flags));
+      if (flags.json) return print.json(f);
+      return printFundraiser(f);
+    }
+    case 'pause':
+    case 'resume':
+    case 'close': {
+      if (!slug) fundUsage(`Usage: coinpay fund ${subcommand} <slug>`);
+      const status = { pause: 'paused', resume: 'active', close: 'closed' }[subcommand];
+      const f = await updateFundraiser(createClient(), slug, { status });
+      if (flags.json) return print.json(f);
+      return print.success(`${f.slug} is now ${f.status}`);
+    }
+    case 'update': {
+      if (!slug || !flags.message) fundUsage('Usage: coinpay fund update <slug> --message "..."');
+      const u = await postFundraiserUpdate(createClient(), slug, String(flags.message));
+      if (flags.json) return print.json(u);
+      return print.success('Update posted');
+    }
+    case 'donations': {
+      if (!slug) fundUsage('Usage: coinpay fund donations <slug> [--status paid|pending]');
+      const rows = await listFundraiserDonations(createClient(), slug, { status: flags.status });
+      if (flags.json) return print.json(rows);
+      if (!rows.length) return print.info('No donations');
+      for (const d of rows) {
+        print.info(`${(d.paid_at || d.created_at).slice(0, 10)}  ${d.status.padEnd(7)}  $${d.amount_usd}  ${d.donor_name || '-'}${d.is_anonymous ? ' (anon)' : ''} <${d.donor_email}>`);
+      }
+      return;
+    }
+    case 'donate': {
+      if (!slug || !flags.amount || !flags.email) fundUsage('Usage: coinpay fund donate <slug> --amount 25 --email you@example.com');
+      const r = await donateToFundraiser(createUnauthenticatedClient(), slug, {
+        amount: Number(flags.amount),
+        email: String(flags.email),
+        name: flags.name,
+        message: flags.message,
+        anonymous: !!flags.anonymous,
+      });
+      if (flags.json) return print.json(r);
+      return print.success('Pay here: ' + r.checkout_url);
+    }
+    default:
+      fundUsage('Usage: coinpay fund <list|get|create|edit|pause|resume|close|update|donations|donate>');
   }
 }
 
@@ -5597,6 +5730,12 @@ async function handleLightning(subcommand, args, flags) {
 
       case 'project':
         await handleProject(subcommand, args, flags);
+        break;
+
+      case 'fund':
+      case 'fundraiser':
+      case 'fundraisers':
+        await handleFund(subcommand, args, flags);
         break;
 
       case 'document':

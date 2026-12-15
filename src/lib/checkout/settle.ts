@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { activateSubscriptionFromCheckoutSession } from '@/lib/subscriptions/activate';
+import { creditFundraiserFromCheckoutSession } from '@/lib/fundraisers/credit';
 
 /**
  * Mark a hosted checkout session paid. Called from the payment webhook path
@@ -45,6 +46,13 @@ export async function markCheckoutSessionPaidFromWebhook(
     await activateSubscriptionFromCheckoutSession(supabase, input.sessionId);
   } catch (e) {
     console.error('[Checkout] subscription activation failed:', e);
+  }
+  // A fundraiser donation: add it to the campaign total. Idempotent, and a
+  // no-op for any session that is not a pending donation.
+  try {
+    await creditFundraiserFromCheckoutSession(supabase, input.sessionId);
+  } catch (e) {
+    console.error('[Checkout] fundraiser credit failed:', e);
   }
   return !!data;
 }

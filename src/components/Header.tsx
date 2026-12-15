@@ -147,6 +147,8 @@ export default function Header() {
     // behind the dashboard.
     { name: 'Finance', href: '/finance' },
     { name: 'Remittance', href: '/remittance' },
+    // Browsing and donating need no account.
+    { name: 'Fundraisers', href: '/fund' },
     { name: 'Blog', href: '/blog' },
     { name: 'DID', href: '/did' },
     { name: 'Reputation', href: '/reputation' },
@@ -167,6 +169,7 @@ export default function Header() {
     { name: 'Documents', href: '/documents' },
     { name: 'Proposals', href: '/proposals' },
     { name: 'Escrow', href: '/escrow' },
+    { name: 'Fundraisers', href: '/fund/mine' },
     { name: 'Blog', href: '/blog' },
     { name: 'Developer', href: '/dashboard/oauth' },
     { name: 'Secrets vault', href: '/dashboard/vault' },

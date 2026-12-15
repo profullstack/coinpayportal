@@ -1,11 +1,12 @@
 import type { MetadataRoute } from 'next';
 import { buildSitemapBlogEntries } from '@profullstack/autoblog/feeds';
 import { listPosts, SITE_URL } from '@/lib/blog';
+import { listPublicFundraisers } from '@/lib/fundraisers/page-data';
 
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const posts = await listPosts(500);
+  const [posts, fundraisers] = await Promise.all([listPosts(500), listPublicFundraisers({ limit: 500 }).catch(() => [])]);
 
   const staticRoutes: MetadataRoute.Sitemap = [
     '',
@@ -24,6 +25,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/about',
     '/contact',
     '/escrow',
+    '/fund',
     '/reputation',
     '/help',
     '/security',
@@ -48,5 +50,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: 'weekly',
   });
 
-  return [...staticRoutes, ...blogRoutes];
+  const fundRoutes: MetadataRoute.Sitemap = fundraisers.map((f) => ({
+    url: `${SITE_URL}/fund/${f.slug}`,
+    lastModified: f.updated_at,
+    changeFrequency: 'daily',
+    priority: 0.6,
+  }));
+
+  return [...staticRoutes, ...blogRoutes, ...fundRoutes];
 }
