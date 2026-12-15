@@ -116,6 +116,10 @@ export const RATE_LIMITS: Record<string, RateLimitConfig> = {
   // SUB-02: each checkout derives an HD address and stores an encrypted key,
   // so an unbounded loop accumulates key material as well as rows.
   'subscription_checkout': { limit: 10, windowSeconds: 300 }, // 10/5min per merchant
+  // Fundraisers. A donation opens a checkout session (and later an HD address),
+  // anonymously, so bound it per IP; creating a campaign is per merchant.
+  'fundraiser_donate': { limit: 20, windowSeconds: 600 },     // 20/10min per IP
+  'fundraiser_write': { limit: 30, windowSeconds: 3600 },     // 30/hour per merchant
   // WebAuthn. `login-options` answers differently for a registered and an
   // unregistered account, so without a limit it is a free user-enumeration
   // oracle; the verify endpoints back an authentication decision.

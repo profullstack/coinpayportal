@@ -18,6 +18,7 @@ import { getFinanceSummary, listFinanceAccounts, listFinanceTransactions } from 
 import * as sf from './statements-fetch.js';
 import { listInvoices, getInvoice, createInvoice } from './invoices.js';
 import * as projects from './projects.js';
+import * as fundraisers from './fundraisers.js';
 import * as contractors from './contractors.js';
 import * as documents from './documents.js';
 
@@ -491,6 +492,69 @@ export const TOOLS = [
     description: 'List active projects (name, client, hourly rate, budget).',
     inputSchema: { type: 'object', properties: { businessId: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
     handler: async (args, { client }) => text({ projects: await projects.listProjects(client, args) }),
+  },
+  {
+    name: 'fundraiser_list',
+    description: 'List fundraisers (GoFundMe-style campaigns): public active ones, or your own with mine=true.',
+    inputSchema: { type: 'object', properties: { mine: { type: 'boolean' }, category: { type: 'string' }, q: { type: 'string' } }, additionalProperties: false },
+    handler: async (args, { client }) => text({ fundraisers: await fundraisers.listFundraisers(client, args) }),
+  },
+  {
+    name: 'fundraiser_get',
+    description: 'One fundraiser: raised vs goal, recent donations and updates.',
+    inputSchema: { type: 'object', properties: { slug: { type: 'string' } }, required: ['slug'], additionalProperties: false },
+    handler: async (args, { client }) => text(await fundraisers.getFundraiser(client, args.slug)),
+  },
+  {
+    name: 'fundraiser_create',
+    description: 'Start a fundraiser that takes donations in any coin the business receives, or PayPal. Returns its public URL.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        businessId: { type: 'string' },
+        title: { type: 'string' },
+        goalUsd: { type: 'number' },
+        story: { type: 'string' },
+        summary: { type: 'string' },
+        beneficiary: { type: 'string' },
+        category: { type: 'string' },
+        imageUrl: { type: 'string' },
+        endsAt: { type: 'string' },
+      },
+      required: ['title', 'goalUsd'],
+      additionalProperties: false,
+    },
+    handler: async (args, { client }) => text({ fundraiser: await fundraisers.createFundraiser(client, args) }),
+  },
+  {
+    name: 'fundraiser_update',
+    description: 'Edit a fundraiser you organize, or set status active|paused|closed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string' },
+        title: { type: 'string' },
+        goalUsd: { type: 'number' },
+        story: { type: 'string' },
+        summary: { type: 'string' },
+        status: { type: 'string', enum: ['active', 'paused', 'closed'] },
+      },
+      required: ['slug'],
+      additionalProperties: false,
+    },
+    handler: async ({ slug, ...rest }, { client }) => text({ fundraiser: await fundraisers.updateFundraiser(client, slug, rest) }),
+  },
+  {
+    name: 'fundraiser_post_update',
+    description: 'Post an update donors see on a fundraiser you organize.',
+    inputSchema: { type: 'object', properties: { slug: { type: 'string' }, body: { type: 'string' } }, required: ['slug', 'body'], additionalProperties: false },
+    handler: async (args, { client }) => text({ update: await fundraisers.postFundraiserUpdate(client, args.slug, args.body) }),
+  },
+  {
+    name: 'fundraiser_donations',
+    description: 'Donations to a fundraiser you organize, with donor emails (status paid or pending).',
+    inputSchema: { type: 'object', properties: { slug: { type: 'string' }, status: { type: 'string', enum: ['paid', 'pending'] } }, required: ['slug'], additionalProperties: false },
+    handler: async (args, { client }) => text({ donations: await fundraisers.listFundraiserDonations(client, args.slug, args) }),
   },
   {
     name: 'project_get',

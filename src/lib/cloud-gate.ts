@@ -162,9 +162,11 @@ const MACHINE_PATHS = /^\/(?:install\.sh$|\.well-known\/)/;
  * scraper, and asking them to pay a toll before they can pay an invoice is a
  * lost payment, not a blocked crawler. The same goes for a contractor opening
  * their portal to get paid. Hosted checkout (/checkout/cs_...) and the pay
- * pages it hands off to (/pay/<id>, /pay/paypal/...) are the same case.
+ * pages it hands off to (/pay/<id>, /pay/paypal/...) are the same case, and
+ * so is a fundraiser page (/fund/<slug>): a donor, or the bot that renders its
+ * share preview, must not hit a toll before they can give.
  */
-const PAYER_PATHS = /^\/(?:contractor\/[^/]+(?:\/invoices\/[^/]+)?\/?$|invoices\/[^/]+\/pay\/?$|now\/[^/]+\/?$|portal\/[^/]+\/?$|proposals\/respond\/[^/]+\/?$|sign\/[^/]+\/?$|checkout\/cs_[A-Za-z0-9]+\/?$|pay\/[^/]+\/?$|pay\/paypal\/[^/]+\/?$)/;
+const PAYER_PATHS = /^\/(?:contractor\/[^/]+(?:\/invoices\/[^/]+)?\/?$|invoices\/[^/]+\/pay\/?$|now\/[^/]+\/?$|portal\/[^/]+\/?$|proposals\/respond\/[^/]+\/?$|sign\/[^/]+\/?$|checkout\/cs_[A-Za-z0-9]+\/?$|pay\/[^/]+\/?$|pay\/paypal\/[^/]+\/?$|fund\/[a-z0-9-]+\/?$)/;
 
 /** The forwarded client address, or null when there is none to judge. */
 export function clientAddress(request: Request): string | null {

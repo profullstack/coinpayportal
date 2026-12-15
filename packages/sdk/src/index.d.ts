@@ -222,3 +222,6 @@ export default CoinPayClient;
 
 export * from './finances.js';
 export * from './finances-reports.js';
+
+// Fundraisers (GoFundMe-style campaigns).
+export * from './fundraisers.js';
