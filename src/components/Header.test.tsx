@@ -90,6 +90,7 @@ describe('Header nav, logged out', () => {
     expect(hrefOf('Blog')).toBe('/blog');
     expect(hrefOf('Pricing')).toBe('/pricing');
     expect(hrefOf('Explorer')).toBe('/explorer');
+    expect(hrefOf('Funding')).toBe('/fund');
   });
 });
 
@@ -99,7 +100,7 @@ describe('Header overflow menu', () => {
 
     // These must be reachable without a click; they are the ones a visitor
     // evaluating the product needs.
-    for (const name of ['Home', 'Wallet', 'Explorer', 'Pricing', 'API']) {
+    for (const name of ['Home', 'Wallet', 'Explorer', 'Pricing', 'API', 'Funding']) {
       expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0);
     }
   });

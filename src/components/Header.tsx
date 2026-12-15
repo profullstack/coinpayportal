@@ -129,6 +129,7 @@ export default function Header() {
     '/pricing',
     '/did',
     '/remittance',
+    '/fund',
     '/explorer',
   ]);
 
@@ -143,12 +144,12 @@ export default function Header() {
     { name: 'Explorer', href: '/explorer', primary: true },
     { name: 'Pricing', href: '/pricing', primary: true },
     { name: 'API', href: '/docs', primary: true },
+    // Browsing and donating to fundraisers needs no account.
+    { name: 'Funding', href: '/fund', primary: true },
     // Quoting needs no account, so this sits in the public nav rather than
     // behind the dashboard.
     { name: 'Finance', href: '/finance' },
     { name: 'Remittance', href: '/remittance' },
-    // Browsing and donating need no account.
-    { name: 'Fundraisers', href: '/fund' },
     { name: 'Blog', href: '/blog' },
     { name: 'DID', href: '/did' },
     { name: 'Reputation', href: '/reputation' },
@@ -164,12 +165,12 @@ export default function Header() {
     { name: 'Wallet', href: '/web-wallet', primary: true },
     { name: 'Explorer', href: '/explorer', primary: true },
     { name: 'API', href: '/docs', primary: true },
+    { name: 'Funding', href: '/fund', primary: true },
     { name: 'Remittance', href: '/remittance' },
     { name: 'Contractors', href: '/contractors' },
     { name: 'Documents', href: '/documents' },
     { name: 'Proposals', href: '/proposals' },
     { name: 'Escrow', href: '/escrow' },
-    { name: 'Fundraisers', href: '/fund/mine' },
     { name: 'Blog', href: '/blog' },
     { name: 'Developer', href: '/dashboard/oauth' },
     { name: 'Secrets vault', href: '/dashboard/vault' },
