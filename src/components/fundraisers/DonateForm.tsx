@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 const PRESETS = [10, 25, 50, 100, 250];
 
@@ -9,6 +10,7 @@ const PRESETS = [10, 25, 50, 100, 250];
  * hosted checkout, where they pick any coin the organizer receives, or PayPal.
  */
 export default function DonateForm({ slug, disabled }: { slug: string; disabled?: boolean }) {
+  const router = useRouter();
   const [amount, setAmount] = useState<string>('25');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -41,7 +43,7 @@ export default function DonateForm({ slug, disabled }: { slug: string; disabled?
         return;
       }
       // Same-origin hosted checkout only; never follow a URL from the response.
-      window.location.assign(`/checkout/${sessionId}`);
+      router.push(`/checkout/${sessionId}`);
     } catch {
       setError('Network error. Please try again.');
       setBusy(false);
