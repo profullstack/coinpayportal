@@ -608,7 +608,9 @@ ${colors.cyan}Commands:${colors.reset}
     get <slug>            Raised, goal, recent donations and updates
     create                --title "..." --goal 5000 [--business-id] [--story-file f.md] [--summary] [--category] [--image-url] [--ends YYYY-MM-DD]
     edit <slug>           [--title] [--goal] [--story-file] [--summary] [--category] [--image-url] [--ends]
-    pause|resume|close <slug>
+    pause|resume|close <slug>   after approval
+    resubmit <slug>       Send a rejected fundraiser back for review
+    withdraw <slug>       Withdraw one that is still in review
     update <slug>         --message "Progress so far..."   post an update to donors
     donations <slug>      Donors with emails (organizer) [--status paid|pending]
     donate <slug>         --amount 25 --email you@x.com [--name] [--message] [--anonymous]   prints the checkout link
@@ -1799,7 +1801,7 @@ async function handleFund(subcommand, args, flags) {
       if (!fields.title || fields.goalUsd === undefined) fundUsage('Usage: coinpay fund create --title "..." --goal 5000 [--business-id <id>]');
       const f = await createFundraiser(createClient(), { ...fields, businessId: flags['business-id'] });
       if (flags.json) return print.json(f);
-      print.success('Fundraiser live: ' + f.url);
+      print.success('Submitted for review. It goes public at ' + f.url + ' once CoinPay approves it.');
       return;
     }
     case 'edit': {
@@ -1810,9 +1812,11 @@ async function handleFund(subcommand, args, flags) {
     }
     case 'pause':
     case 'resume':
-    case 'close': {
+    case 'close':
+    case 'resubmit':
+    case 'withdraw': {
       if (!slug) fundUsage(`Usage: coinpay fund ${subcommand} <slug>`);
-      const status = { pause: 'paused', resume: 'active', close: 'closed' }[subcommand];
+      const status = { pause: 'paused', resume: 'active', close: 'closed', resubmit: 'pending_review', withdraw: 'closed' }[subcommand];
       const f = await updateFundraiser(createClient(), slug, { status });
       if (flags.json) return print.json(f);
       return print.success(`${f.slug} is now ${f.status}`);
@@ -1846,7 +1850,7 @@ async function handleFund(subcommand, args, flags) {
       return print.success('Pay here: ' + r.checkout_url);
     }
     default:
-      fundUsage('Usage: coinpay fund <list|get|create|edit|pause|resume|close|update|donations|donate>');
+      fundUsage('Usage: coinpay fund <list|get|create|edit|pause|resume|close|resubmit|withdraw|update|donations|donate>');
   }
 }
 

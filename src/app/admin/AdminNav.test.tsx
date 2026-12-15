@@ -27,7 +27,7 @@ describe('shared admin navigation', () => {
     pathname = href;
     render(<AdminNav />);
     const links = screen.getByRole('navigation', { name: 'Administration' }).querySelectorAll('a');
-    expect(links).toHaveLength(8);
+    expect(links).toHaveLength(9);
     expect([...links].filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.getAttribute('href'))).toEqual([href]);
     expect(screen.getByRole('link', { name: 'Operator vault' }).getAttribute('href')).toBe('/admin/operator-vault');
   });

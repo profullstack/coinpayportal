@@ -19,10 +19,38 @@ export const FUNDRAISER_CATEGORIES = [
 ] as const;
 export type FundraiserCategory = (typeof FUNDRAISER_CATEGORIES)[number];
 
-export const FUNDRAISER_STATUSES = ['active', 'paused', 'closed', 'removed'] as const;
+export const FUNDRAISER_STATUSES = ['pending_review', 'active', 'paused', 'closed', 'rejected', 'removed'] as const;
 export type FundraiserStatus = (typeof FUNDRAISER_STATUSES)[number];
-/** Statuses an owner may set. `removed` is a moderation state, admin only. */
-export const OWNER_STATUSES: readonly FundraiserStatus[] = ['active', 'paused', 'closed'];
+
+/** Statuses anyone may see the campaign page in. Everything else: organizer and admins only. */
+export const PUBLIC_STATUSES: readonly string[] = ['active', 'paused', 'closed'];
+
+/**
+ * Fields donors read. Changing one on a campaign that already passed review
+ * sends it back to review, so an approved page cannot be swapped for another.
+ */
+export const REVIEWED_FIELDS = ['title', 'summary', 'story', 'beneficiary', 'image_url', 'category'] as const;
+
+/**
+ * Status changes an organizer may make. Going public is the admin's call: an
+ * organizer moves only between the post-approval states, resubmits a rejected
+ * campaign, or withdraws one still in review.
+ */
+export function ownerMayChangeStatus(from: string, to: string): boolean {
+  if (from === to) return true;
+  const approved = ['active', 'paused', 'closed'];
+  if (approved.includes(from) && approved.includes(to)) return true;
+  if (from === 'rejected' && to === 'pending_review') return true;
+  if (from === 'pending_review' && to === 'closed') return true;
+  return false;
+}
+
+/** Would this edit to an approved campaign need a fresh review? */
+export function editNeedsReview(current: Record<string, unknown>, edit: Record<string, unknown>): boolean {
+  return REVIEWED_FIELDS.some(
+    (k) => Object.prototype.hasOwnProperty.call(edit, k) && (edit[k] ?? null) !== (current[k] ?? null)
+  );
+}
 
 export const MIN_DONATION_USD = 1;
 export const MAX_DONATION_USD = 100_000;

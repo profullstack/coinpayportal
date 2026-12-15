@@ -5,6 +5,13 @@ All notable changes to `@profullstack/coinpay` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0]
+
+### Changed
+
+- Fundraisers now need CoinPay approval before going public: new campaigns start as `pending_review`, and editing a live campaign's story, title, summary, beneficiary, category or image sends it back to review. Statuses add `pending_review` and `rejected` (`review_note` explains why).
+- CLI `coinpay fund resubmit <slug>` and `coinpay fund withdraw <slug>`.
+
 ## [0.33.0]
 
 ### Added

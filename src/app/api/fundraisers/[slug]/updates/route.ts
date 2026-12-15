@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { callerFrom, canManage } from '@/lib/fundraisers/access';
 import { listUpdates, loadFundraiserBySlug } from '@/lib/fundraisers/service';
+import { PUBLIC_STATUSES } from '@/lib/fundraisers/validate';
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -18,7 +19,7 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
   if (!supabase) return NextResponse.json({ success: false, error: 'Server configuration error' }, { status: 500 });
   const { slug } = await params;
   const row = await loadFundraiserBySlug(supabase, slug);
-  if (!row || row.status === 'removed') return NextResponse.json({ success: false, error: 'Fundraiser not found' }, { status: 404 });
+  if (!row || !PUBLIC_STATUSES.includes(row.status)) return NextResponse.json({ success: false, error: 'Fundraiser not found' }, { status: 404 });
   return NextResponse.json({ success: true, updates: await listUpdates(supabase, row.id, 100) });
 }
 

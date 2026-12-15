@@ -507,7 +507,7 @@ export const TOOLS = [
   },
   {
     name: 'fundraiser_create',
-    description: 'Start a fundraiser that takes donations in any coin the business receives, or PayPal. Returns its public URL.',
+    description: 'Start a fundraiser that takes donations in any coin the business receives, or PayPal. It starts in review and goes public at the returned URL once CoinPay approves it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -528,7 +528,7 @@ export const TOOLS = [
   },
   {
     name: 'fundraiser_update',
-    description: 'Edit a fundraiser you organize, or set status active|paused|closed.',
+    description: 'Edit a fundraiser you organize, or set status (active|paused|closed after approval; pending_review to resubmit a rejected one). Editing story/title/summary/image of a live one sends it back to review.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -537,7 +537,7 @@ export const TOOLS = [
         goalUsd: { type: 'number' },
         story: { type: 'string' },
         summary: { type: 'string' },
-        status: { type: 'string', enum: ['active', 'paused', 'closed'] },
+        status: { type: 'string', enum: ['active', 'paused', 'closed', 'pending_review'] },
       },
       required: ['slug'],
       additionalProperties: false,

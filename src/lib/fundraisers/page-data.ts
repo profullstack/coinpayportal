@@ -11,7 +11,7 @@ import {
   type FundraiserRow,
   type PublicFundraiser,
 } from './service';
-import { FUNDRAISER_CATEGORIES } from './validate';
+import { FUNDRAISER_CATEGORIES, PUBLIC_STATUSES } from './validate';
 
 function db(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -48,7 +48,7 @@ export async function getFundraiserPage(slug: string, thanksSessionId?: string |
   if (!supabase) return null;
   if (thanksSessionId) await creditFundraiserFromCheckoutSession(supabase, thanksSessionId);
   const row = await loadFundraiserBySlug(supabase, slug);
-  if (!row || row.status === 'removed') return null;
+  if (!row || !PUBLIC_STATUSES.includes(row.status)) return null;
   const [organizer, donations, updates] = await Promise.all([
     organizerName(supabase, row.business_id),
     recentDonations(supabase, row.id, 50),

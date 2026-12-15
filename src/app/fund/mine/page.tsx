@@ -5,11 +5,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { authFetch, getAuthToken } from '@/lib/auth/client';
 import { ProgressBar, formatUsd } from '@/components/fundraisers/FundraiserCard';
-import type { PublicFundraiser } from '@/lib/fundraisers/service';
+import type { ManagerFundraiser } from '@/lib/fundraisers/service';
+
+const STATUS_LABELS: Record<string, string> = {
+  pending_review: 'in review',
+  active: 'live',
+  paused: 'paused',
+  closed: 'ended',
+  rejected: 'changes needed',
+  removed: 'removed',
+};
 
 export default function MyFundraisersPage() {
   const router = useRouter();
-  const [rows, setRows] = useState<PublicFundraiser[] | null>(null);
+  const [rows, setRows] = useState<ManagerFundraiser[] | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -53,10 +62,10 @@ export default function MyFundraisersPage() {
               <li key={f.slug} className="rounded-2xl bg-gray-800/60 border border-gray-700 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <Link href={`/fund/${f.slug}`} className="text-lg font-semibold text-white hover:text-purple-200">{f.title}</Link>
+                    <Link href={['active', 'paused', 'closed'].includes(f.status) ? `/fund/${f.slug}` : `/fund/${f.slug}/manage`} className="text-lg font-semibold text-white hover:text-purple-200">{f.title}</Link>
                     <p className="text-sm text-gray-400">
                       {formatUsd(f.raised_usd)} of {formatUsd(f.goal_usd)} · {f.donation_count} donations ·{' '}
-                      <span className={f.status === 'active' ? 'text-emerald-300' : 'text-yellow-300'}>{f.status}</span>
+                      <span className={f.status === 'active' ? 'text-emerald-300' : 'text-yellow-300'}>{STATUS_LABELS[f.status] ?? f.status}</span>
                     </p>
                   </div>
                   <Link href={`/fund/${f.slug}/manage`} className="px-3 py-1.5 rounded-lg border border-gray-600 text-gray-200 hover:border-purple-500 text-sm">
