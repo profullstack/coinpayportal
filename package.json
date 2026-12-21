@@ -83,7 +83,7 @@
     "next": "16.4.5",
     "node-fetch": "^3.3.2",
     "openpgp": "^6.3.2",
-    "papaparse": "^5.7.0",
+    "papaparse": "^5.7.1",
     "pdf-lib": "^1.17.1",
     "posthog-js": "^1.438.23",
     "qrcode": "^1.5.4",
