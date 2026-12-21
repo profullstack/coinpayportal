@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes, createHash } from 'crypto';
 import { hashPassword, verifyPassword } from '../crypto/encryption';
 import { generateToken, verifyToken } from './jwt';
+import { noteSessionsRevoked } from './session-revocation';
 import { merchantFromLiveAccessToken } from './oauth-bearer';
 import { getSecret } from '../secrets';
 import { z } from 'zod';
@@ -496,6 +497,8 @@ export async function resetPassword(
 
     // Hash new password and update
     const passwordHash = await hashPassword(newPassword);
+    // Every session issued before now is signed out (see session-revocation).
+    const revokedAt = new Date();
 
     const { error: updateError } = await supabase
       .from('merchants')
@@ -503,12 +506,14 @@ export async function resetPassword(
         password_hash: passwordHash,
         reset_token: null,
         reset_token_expires: null,
+        sessions_valid_after: revokedAt.toISOString(),
       })
       .eq('id', merchant.id);
 
     if (updateError) {
       return { success: false, error: 'Failed to update password' };
     }
+    noteSessionsRevoked(merchant.id, revokedAt);
 
     return { success: true };
   } catch (error) {

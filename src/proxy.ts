@@ -9,6 +9,7 @@ import { meter } from "@/lib/throttle";
 import { presentedCredential } from '@profullstack/throttle';
 import { trackReferralCode } from '@profullstack/stack/referrals';
 import { NextResponse } from 'next/server';
+import { isRevokedSession, presentedSessionToken } from '@/lib/auth/session-revocation';
 import type { NextRequest } from 'next/server';
 import { isArchivedStripeRequest, stripeGone } from '@/lib/stripe/archived';
 import { LIGHTNING_PAUSED_MESSAGE, isLightningPath, lightningPaused } from '@/lib/lightning/paused';
@@ -271,6 +272,11 @@ async function handleRequest(request: NextRequest) {
   const overLimit = await meter(request);
   if (overLimit) return overLimit;
 
+  // A session issued before the account's last password reset is signed out
+  // here, before any route trusts the stateless JWT.
+  const revoked = await revokedSessionResponse(request);
+  if (revoked) return revoked;
+
   const { pathname } = request.nextUrl;
   const isApiRoute = pathname.startsWith('/api/');
   const requestOrigin = request.headers.get('origin');
@@ -430,6 +436,32 @@ function addSecurityHeaders(
       }
     }
   }
+}
+
+const SESSION_REVOKED = 'Session ended: the account password was changed. Sign in again.';
+
+async function revokedSessionResponse(request: NextRequest): Promise<NextResponse | null> {
+  const cookieToken = request.cookies.get('token')?.value ?? null;
+  const token = presentedSessionToken(request.headers.get('authorization'), cookieToken);
+  if (!token || !(await isRevokedSession(token))) return null;
+
+  const path = request.nextUrl.pathname;
+  let res: NextResponse;
+  if (path.startsWith('/api/')) {
+    res = NextResponse.json(
+      { success: false, error: SESSION_REVOKED, code: 'session_revoked' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  } else if (token === cookieToken && path !== '/login') {
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = '?reason=session_revoked';
+    res = NextResponse.redirect(url);
+  } else {
+    return null;
+  }
+  if (cookieToken) res.cookies.delete('token');
+  return res;
 }
 
 // Apply to all routes except static files and images

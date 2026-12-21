@@ -443,6 +443,34 @@ describe('Auth Service', () => {
       expect(result.success).toBe(true);
     });
 
+    it('signs out every earlier session by setting sessions_valid_after', async () => {
+      const update = vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) }));
+      let callCount = 0;
+      mockSupabase.from = vi.fn(() => {
+        callCount++;
+        if (callCount === 1) {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                gt: vi.fn().mockResolvedValue({
+                  data: [{ id: 'merchant-123', reset_token: 'hashed', reset_token_expires: new Date(Date.now() + 3600000).toISOString() }],
+                  error: null,
+                }),
+              })),
+            })),
+          };
+        }
+        return { update };
+      }) as any;
+
+      const before = Date.now();
+      const result = await resetPassword(mockSupabase, 'some-valid-token', 'NewPassword123!');
+      expect(result.success).toBe(true);
+      const patch = (update.mock.calls[0] as any[])[0];
+      expect(typeof patch.sessions_valid_after).toBe('string');
+      expect(new Date(patch.sessions_valid_after).getTime()).toBeGreaterThanOrEqual(before - 1000);
+    });
+
     it('should reject invalid token', async () => {
       mockSupabase.from = vi.fn(() => ({
         select: vi.fn(() => ({
