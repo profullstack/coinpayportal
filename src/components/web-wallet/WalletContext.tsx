@@ -120,6 +120,8 @@ const DEFAULT_CHAINS = [
   'USDT_ETH', 'USDT_POL', 'USDT_SOL',
 ];
 const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 minutes
+/** Grace period before locking a backgrounded tab (lets users copy an address/amount into another app). */
+export const BACKGROUND_LOCK_MS = 10 * 1000;
 const BALANCE_POLL_MS = 30_000; // 30 seconds
 
 function getBaseUrl(): string {
@@ -233,30 +235,55 @@ export function WebWalletProvider({ children }: { children: ReactNode }) {
     };
   }, [state.isUnlocked, resetLockTimer]);
 
-  // Lock on tab close / visibility change
+  // Lock when the tab stays hidden for BACKGROUND_LOCK_MS. Switching away briefly
+  // (e.g. to paste an invoice address/amount into another wallet) must not lock.
   useEffect(() => {
     if (!state.isUnlocked) return;
 
+    let hiddenAt: number | null = null;
+    let bgTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const lockNow = () => {
+      setState((s) => {
+        if (s.isUnlocked) {
+          s.wallet?.destroy();
+          return {
+            ...s,
+            isUnlocked: false,
+            wallet: null,
+            error: null,
+            balanceInfo: null,
+          };
+        }
+        return s;
+      });
+    };
+
+    const clearBgTimer = () => {
+      if (bgTimer) {
+        clearTimeout(bgTimer);
+        bgTimer = null;
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        setState((s) => {
-          if (s.isUnlocked) {
-            s.wallet?.destroy();
-            return {
-              ...s,
-              isUnlocked: false,
-              wallet: null,
-              error: null,
-              balanceInfo: null,
-            };
-          }
-          return s;
-        });
+        hiddenAt = Date.now();
+        clearBgTimer();
+        bgTimer = setTimeout(lockNow, BACKGROUND_LOCK_MS);
+      } else {
+        clearBgTimer();
+        // Background timers can be throttled or frozen (mobile, sleep): check wall clock too.
+        if (hiddenAt !== null && Date.now() - hiddenAt >= BACKGROUND_LOCK_MS) {
+          lockNow();
+        }
+        hiddenAt = null;
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      clearBgTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [state.isUnlocked]);
