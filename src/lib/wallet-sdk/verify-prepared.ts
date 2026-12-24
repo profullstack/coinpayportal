@@ -1,4 +1,5 @@
 import type { UnsignedTransactionData } from '../web-wallet/prepare-tx';
+import { splPaysRecipient } from '../web-wallet/spl';
 
 /**
  * Check that a server-prepared transaction pays who the caller asked it to.
@@ -52,6 +53,8 @@ export function preparedTxPaysRecipient(
 
     case 'sol': {
       const instructions = unsignedTx.instructions ?? [];
+      // A token transfer pays the recipient's token account, not their address.
+      if (unsignedTx.tokenMint) return splPaysRecipient(instructions, expectedTo.trim(), unsignedTx.tokenMint);
       return instructions.some((ix) => {
         const raw = ix as unknown as Record<string, unknown>;
         const candidates = [raw.destination, raw.to, raw.recipient]
