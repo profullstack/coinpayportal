@@ -13,6 +13,7 @@ import { addressesEqual, normalizeAddressForNetwork } from './address';
 
 // The genesis account: a published key/address pair, so the checksum is
 // checked against the network's own encoding rather than against itself.
+// threatcrush-disable-next-line secret-hex-token
 const GENESIS_KEY = 'E89208DD038FBB269987689621D52292AE9C35941A7484756ECCED92A65093BA';
 const GENESIS_XRB = 'xrb_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3';
 const GENESIS_NANO = GENESIS_XRB.replace('xrb_', 'nano_');

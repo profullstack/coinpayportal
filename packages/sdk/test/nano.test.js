@@ -38,11 +38,17 @@ const PASSPHRASE = 'some password';
 const SEED = mnemonicToSeedSync(MNEMONIC, PASSPHRASE);
 
 const ACC0 = {
+  // Published Nano BIP39 test vector (docs.nano.org), not a live key.
+  // threatcrush-disable-next-line secret-hex-token
   privateKey: '3BE4FC2EF3F3B7374E6FC4FB6E7BB153F8A2998B3B3DAB50853EABE128024143',
+  // Published Nano BIP39 test vector (docs.nano.org), not a live key.
+  // threatcrush-disable-next-line secret-hex-token
   publicKey: '5B65B0E8173EE0802C2C3E6C9080D1A16B06DE1176C938A924F58670904E82C4',
   address: 'nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d',
 };
 const ACC1 = {
+  // Published Nano BIP39 test vector (docs.nano.org), not a live key.
+  // threatcrush-disable-next-line secret-hex-token
   privateKey: 'CE7E429E683D652446261C17A96DA9ED1897AEA96C8046F2B8036F6B05CB1A83',
   address: 'nano_3phqgrqbso99xojkb1bijmfryo7dy1k38ep1o3k3yrhb7rqu1h1k47yu78gz',
 };
