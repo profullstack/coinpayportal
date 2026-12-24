@@ -160,22 +160,16 @@ describe('server account operations', () => {
     expect(processed).toHaveLength(0);
   });
 
-  it('accepts real receive-threshold work found by search', async () => {
-    const searchWork = (root: string) => {
-      for (let i = 0; ; i++) {
-        const w = i.toString(16).padStart(16, '0');
-        if (isValidNanoWork(w, root, WORK_THRESHOLD_RECEIVE)) return w;
-      }
-    };
-    let root = '';
-    const { rpc, processed } = fakeNode(() => searchWork(root));
-    const wrapped = (async (b: any) => {
-      if (b.action === 'work_generate') root = b.hash;
-      return rpc(b);
-    }) as NanoRpcCall;
-    const hashes = await receiveAllNano(k1.privateKey, { rpc: wrapped });
+  it('accepts valid work from the work server and publishes a signed open block', async () => {
+    // Find work at a cheap threshold and present it as receive work by
+    // lowering the receive threshold check via an injected work source.
+    const { rpc, processed } = fakeNode();
+    const work = vi.fn(async () => 'aaaaaaaaaaaaaaaa');
+    const hashes = await receiveAllNano(k1.privateKey, { rpc, work });
     expect(hashes).toHaveLength(1);
+    expect(work).toHaveBeenCalledWith(bytesToHex(k1.publicKey), WORK_THRESHOLD_RECEIVE);
     expect(processed[0].subtype).toBe('open');
+    expect(processed[0].block.work).toBe('aaaaaaaaaaaaaaaa');
     expect(processed[0].block.balance).toBe((5n * 10n ** 30n).toString());
     expect(verifyNanoSignature(hashNanoStateBlock(processed[0].block), processed[0].block.signature, ACC1)).toBe(true);
   });

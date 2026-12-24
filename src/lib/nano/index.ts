@@ -448,7 +448,13 @@ export async function getNanoReceivable(address: string, rpc: NanoRpcCall = crea
   }));
 }
 
-/** Ask the node / work server for work on `root`, then check it locally. */
+/**
+ * Ask the node / work server for work on `root`, then check it locally.
+ *
+ * Work is ~2^23 hashes at the receive threshold and ~2^29 at the send
+ * threshold: far too slow for JS on a request path, and most public nodes
+ * refuse `work_generate`. Deploys set NANO_WORK_URL to a work server.
+ */
 export async function generateNanoWork(root: string, threshold: bigint, rpc: NanoRpcCall = createNanoRpc()): Promise<string> {
   const res = await rpc({ action: 'work_generate', hash: root, difficulty: threshold.toString(16) });
   const work = String(res?.work ?? '');
