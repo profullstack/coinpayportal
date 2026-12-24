@@ -135,10 +135,14 @@ export function defaultNanoRpc(): NanoRpc {
   return async (body) => {
     const url = process.env.NANO_RPC_URL;
     if (!url) throw new Error('Nano RPC not configured (NANO_RPC_URL)');
+    // A node that hangs must not hold a paid request open forever: a timeout
+    // is a refusal like any other node failure.
+    const timeoutMs = Number(process.env.NANO_RPC_TIMEOUT_MS) || 8000;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`Nano node returned HTTP ${res.status}`);
     return res.json();
@@ -153,14 +157,33 @@ export type NanoVerification =
  * Check that `blockHash` is a confirmed send of at least `amountRaw` to `payTo`.
  */
 export async function verifyNanoBlock(
-  params: { blockHash: unknown; payTo: unknown; amountRaw: unknown },
+  params: {
+    blockHash: unknown;
+    payTo: unknown;
+    amountRaw: unknown;
+    /**
+     * Refuse blocks the node first saw more than this many seconds ago.
+     *
+     * A block hash is public the moment it is published, so anyone watching
+     * the merchant's account can present someone else's send. The replay key
+     * stops a block being redeemed twice; this window stops an old send to the
+     * same address (a donation, another product) being redeemed at all. Used
+     * by /verify; /settle re-checks a block already recorded, so it omits it.
+     */
+    maxAgeSeconds?: number;
+    /** Clock for tests (ms since epoch). */
+    now?: number;
+  },
   rpc: NanoRpc = defaultNanoRpc(),
 ): Promise<NanoVerification> {
   const blockHash = normalizeNanoBlockHash(params.blockHash);
   if (!blockHash) {
     return { valid: false, error: 'Invalid Nano block hash: expected 64 hex characters' };
   }
-  if (!isValidNanoAddress(params.payTo)) {
+  // Merchants paste addresses in any case; the checksum is over the key, so
+  // validate the canonical form.
+  const payTo = typeof params.payTo === 'string' ? normalizeNanoAddress(params.payTo) : null;
+  if (!payTo || !isValidNanoAddress(payTo)) {
     return { valid: false, error: 'Invalid Nano payTo address' };
   }
   const owed = parseNanoRaw(params.amountRaw);
@@ -193,9 +216,23 @@ export async function verifyNanoBlock(
   const destination = isStateSend ? contents.link_as_account : contents.destination;
   if (
     !isValidNanoAddress(destination) ||
-    normalizeNanoAddress(destination) !== normalizeNanoAddress(String(params.payTo))
+    normalizeNanoAddress(destination) !== payTo
   ) {
-    return { valid: false, error: `Nano block pays ${destination || '(none)'}, not ${params.payTo}` };
+    return { valid: false, error: `Nano block pays ${destination || '(none)'}, not ${payTo}` };
+  }
+
+  if (params.maxAgeSeconds !== undefined) {
+    const seen = Number(info.local_timestamp);
+    if (!Number.isFinite(seen) || seen <= 0) {
+      return { valid: false, error: 'Nano node did not report when it saw the block' };
+    }
+    const ageSeconds = ((params.now ?? Date.now()) / 1000) - seen;
+    if (ageSeconds > params.maxAgeSeconds) {
+      return {
+        valid: false,
+        error: `Nano block is ${Math.floor(ageSeconds)}s old; proofs must be under ${params.maxAgeSeconds}s`,
+      };
+    }
   }
 
   const paid = parseNanoRaw(info.amount);

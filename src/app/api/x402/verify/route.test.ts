@@ -961,6 +961,7 @@ describe('POST /api/x402/verify — Nano', () => {
       block_account: PAYER,
       amount: PRICE,
       confirmed: 'true',
+      local_timestamp: String(Math.floor(Date.now() / 1000) - 5),
       subtype: 'send',
       contents: { type: 'state', account: PAYER, link_as_account: MERCHANT },
       ...overrides,
