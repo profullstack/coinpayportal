@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
   const supabase = getSupabase();
   const { data: client, error } = await supabase
     .from('oauth_clients')
-    .select('name, description, scopes')
+    .select('name, description, scopes, redirect_uris')
     .eq('client_id', clientId)
     .eq('is_active', true)
     .single();
@@ -43,5 +43,14 @@ export async function GET(request: NextRequest) {
     name: client.name,
     description: client.description,
     scopes: client.scopes,
+    // Where this app lives. /web-wallet/prove signs for, and returns to, only these origins.
+    origins: [...new Set((client.redirect_uris ?? []).flatMap((u: string) => {
+      try {
+        const { protocol, origin } = new URL(u);
+        return protocol === 'https:' ? [origin] : [];
+      } catch {
+        return [];
+      }
+    }))],
   });
 }
