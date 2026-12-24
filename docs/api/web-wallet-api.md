@@ -60,6 +60,15 @@ When rate limited, responses include:
 | `USDC_POL` | USDC on Polygon | 0x... |
 | `USDC_BASE` | USDC on Base | 0x... |
 | `USDC_SOL` | USDC on Solana | Base58 |
+| `NANO` | Nano (XNO) mainnet | nano_1... / nano_3... |
+
+> **Nano (`NANO`, ticker XNO).** Payments arrive as *receivable* sends; CoinPay
+> publishes the receive block for you, so funds are pocketed automatically and
+> you never have to "accept" a payment. Nano has zero network fees. Amounts have
+> 30 decimals (1 XNO = 10^30 raw); wherever the API carries raw units (x402
+> proofs, prepared blocks, node data) they are integer strings, never floats.
+> Addresses look like `nano_1…` and are derived on the client over SLIP-10
+> ed25519 `m/44'/165'/i'` with Ed25519-blake2b keys.
 
 ---
 

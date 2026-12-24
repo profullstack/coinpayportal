@@ -31,8 +31,8 @@ describe('Payments Module', () => {
       expect(Blockchain.USDC_SOL).toBe('USDC_SOL');
     });
 
-    it('should have 8 total blockchain types', () => {
-      expect(Object.keys(Blockchain)).toHaveLength(8);
+    it('should have 9 total blockchain types', () => {
+      expect(Object.keys(Blockchain)).toHaveLength(9);
     });
   });
 

@@ -17,6 +17,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha512 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { deriveNanoKeyPair, nanoDerivationPath, signNanoPreparedBlocks } from './nano.js';
 
 const DEFAULT_BASE_URL = 'https://coinpayportal.com/api';
 
@@ -37,10 +38,17 @@ export const WalletChain = {
   USDT_ETH: 'USDT_ETH',
   USDT_POL: 'USDT_POL',
   USDT_SOL: 'USDT_SOL',
+  NANO: 'NANO',
 };
 
 /**
- * Default chains to derive on wallet creation
+ * Default chains to derive on wallet creation.
+ *
+ * This is the original five-coin set, not "every native chain": BNB has been
+ * supported for a long time and is not in it either. NANO stays out for the
+ * same reason, and because every `wallet create` / `import` registers these
+ * addresses with the server, so adding one would fail against any server
+ * that does not know the chain yet. Pass `chains: [..., 'NANO']` to opt in.
  */
 export const DEFAULT_CHAINS = ['BTC', 'ETH', 'SOL', 'POL', 'BCH'];
 
@@ -61,10 +69,11 @@ const COIN_TYPES = {
   USDT_ETH: 60,
   USDT_POL: 60,
   USDT_SOL: 501,
+  NANO: 165, // SLIP-10 ed25519, m/44'/165'/i' (see nano.js)
 };
 
 /**
- * Chains that use secp256k1 curve (vs ed25519 for Solana)
+ * Chains that use secp256k1 curve (vs ed25519 for Solana, ed25519-blake2b for Nano)
  */
 const SECP256K1_CHAINS = ['BTC', 'BCH', 'ETH', 'POL', 'BNB', 'USDC_ETH', 'USDC_POL', 'USDC_BASE', 'USDT_ETH', 'USDT_POL'];
 
@@ -289,6 +298,11 @@ function deriveSOLAddress(seed, index = 0) {
  * @returns {string} The derived address
  */
 export function deriveAddress(seed, chain, index = 0) {
+  // Nano: ed25519-blake2b over SLIP-10 m/44'/165'/i'
+  if (chain === 'NANO') {
+    return deriveNanoKeyPair(seed, index).address;
+  }
+
   // Solana-based chains
   if (chain === 'SOL' || chain === 'USDC_SOL' || chain === 'USDT_SOL') {
     return deriveSOLAddress(seed, index).address;
@@ -362,6 +376,11 @@ export function getDerivationPath(chain, index = 0) {
     throw new Error(`Unsupported chain: ${chain}`);
   }
   
+  // Nano: SLIP-10 ed25519, three hardened levels
+  if (chain === 'NANO') {
+    return nanoDerivationPath(index);
+  }
+
   // BIP44 path: m / purpose' / coin_type' / account' / change / address_index
   if (chain === 'SOL' || chain.startsWith('USDC_SOL') || chain.startsWith('USDT_SOL')) {
     // Solana uses different derivation
@@ -598,7 +617,9 @@ function deriveAddressInfo(seed, chain, index = 0) {
   
   // For SOL chains, the public key is derived differently (ed25519)
   let publicKeyHex;
-  if (chain === 'SOL' || chain === 'USDC_SOL' || chain === 'USDT_SOL') {
+  if (chain === 'NANO') {
+    publicKeyHex = bytesToHex(deriveNanoKeyPair(seed, index).publicKey);
+  } else if (chain === 'SOL' || chain === 'USDC_SOL' || chain === 'USDT_SOL') {
     const solInfo = deriveSOLAddress(seed, index);
     publicKeyHex = bytesToHex(solInfo.publicKey);
   } else {
@@ -1127,6 +1148,34 @@ export class WalletClient {
       ? normalizeHexInput(message, 'message')
       : message;
     return signSolanaMessage(this.#seed, bytes, index);
+  }
+
+  /**
+   * Sign the blocks a CoinPay server prepared for a Nano (XNO) send.
+   *
+   * Pass the `unsigned_tx` from `/web-wallet/:id/prepare-tx` (shape
+   * `{ type: 'nano', blocks: [{ subtype, block, hash }] }`), or the whole
+   * prepare-tx response. Every block hash is recomputed locally and the call
+   * refuses on a mismatch, on a block for another account, or on blocks that
+   * do not chain. Pass `to` / `amountRaw` (and `previousBalanceRaw` when the
+   * send is the first block) to also pin what the send pays. Nothing is
+   * published: post the signed blocks to the broadcast endpoint.
+   *
+   * @param {{prepared: object, index?: number, to?: string, amountRaw?: bigint|string, previousBalanceRaw?: bigint|string}} params
+   * @returns {Array<{subtype: string, hash: string, block: object}>} blocks with `signature` set
+   */
+  signNanoBlocks({ prepared, index = 0, to, amountRaw, previousBalanceRaw }) {
+    if (!this.#seed) throw new Error('Wallet not initialized');
+    let unsigned = prepared;
+    if (unsigned && unsigned.data && typeof unsigned.data === 'object') unsigned = unsigned.data;
+    if (unsigned && unsigned.unsigned_tx) unsigned = unsigned.unsigned_tx;
+    if (typeof unsigned === 'string') unsigned = JSON.parse(unsigned);
+    const { privateKey } = deriveNanoKeyPair(this.#seed, index);
+    return signNanoPreparedBlocks(unsigned, privateKey, {
+      destination: to,
+      amountRaw,
+      previousBalanceRaw,
+    });
   }
 
   /**
