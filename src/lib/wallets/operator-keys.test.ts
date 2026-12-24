@@ -145,6 +145,26 @@ describe('operator keys', () => {
     expect((await ok.rotateGasRelayerMnemonic(() => PHRASE, true)).replaced).toBe(true);
   });
 
+  it('adds a seed for a newly supported chain, sealed, never replacing one', async () => {
+    const dataKey = await setUpVault();
+    await ok.sealEnvMnemonics();
+    vi.stubEnv('SYSTEM_MNEMONIC_ETH', '');
+    const FRESH = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    await expect(ok.addSystemMnemonic('SYSTEM_MNEMONIC_NANO', () => FRESH)).rejects.toThrow(ok.OperatorKeysLockedError);
+    await ok.unlockOperatorKeys(dataKey, null);
+    expect(await ok.addSystemMnemonic('SYSTEM_MNEMONIC_NANO', () => FRESH)).toEqual({ names: ['SYSTEM_MNEMONIC_ETH', 'SYSTEM_MNEMONIC_NANO'] });
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_NANO')).toBe(FRESH);
+    expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_ETH')).toBe(PHRASE);
+    expect(JSON.stringify(db.tables.operator_sealed_secrets)).not.toContain('legal');
+    resetUnlockStore();
+    ok.resetOperatorState();
+    expect((await ok.unlockOperatorKeys(dataKey, null)).names).toContain('SYSTEM_MNEMONIC_NANO');
+    await expect(ok.addSystemMnemonic('SYSTEM_MNEMONIC_NANO', () => PHRASE)).rejects.toThrow('refusing to replace');
+    await expect(ok.addSystemMnemonic('SYSTEM_MNEMONIC_ETH', () => FRESH)).rejects.toThrow('refusing to replace');
+    await expect(ok.addSystemMnemonic(ok.GAS_RELAYER_EVM_VAR, () => FRESH)).rejects.toThrow('float key');
+    await expect(ok.addSystemMnemonic('NANO', () => FRESH)).rejects.toThrow('Not a SYSTEM_MNEMONIC_');
+  });
+
   it('rotates every payment seed to a new generation, keeping shared seeds shared', async () => {
     const BTC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
     vi.stubEnv('SYSTEM_MNEMONIC_POL', PHRASE);

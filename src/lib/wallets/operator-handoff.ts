@@ -34,6 +34,7 @@ import { dirname } from 'node:path';
 import { createServer, type Server } from 'node:net';
 import { getSupabaseAdmin } from '../supabase/server';
 import {
+  addSystemMnemonic,
   exportSystemMnemonics,
   legacyMnemonics,
   operatorHandoffExport,
@@ -79,7 +80,7 @@ async function floatAddresses(): Promise<{ evm_relayer: string | null; tron_rela
 }
 
 export async function handleHandoffRequest(line: string, now: number = Date.now()): Promise<HandoffReply> {
-  let req: { op?: string; data_key?: string; expires_at?: string; force?: boolean; generation?: number };
+  let req: { op?: string; data_key?: string; expires_at?: string; force?: boolean; generation?: number; name?: string };
   try {
     req = JSON.parse(line);
   } catch {
@@ -120,6 +121,19 @@ export async function handleHandoffRequest(line: string, now: number = Date.now(
       return { ok: true, address, previous, replaced };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'rotate failed' };
+    }
+  }
+  if (req.op === 'add-system-mnemonic') {
+    try {
+      const name = String(req.name ?? '');
+      const { names } = await addSystemMnemonic(name, generateSystemMnemonic);
+      // Pre-derive deposit addresses for the new coin so checkout works while locked.
+      void refillAddressPool(getSupabaseAdmin(), (c, i) => deriveSystemPaymentAddress(c, i)).catch((err) =>
+        console.error('[operator-vault] pool refill failed', err instanceof Error ? err.message : err),
+      );
+      return { ok: true, name, sealed: names.length };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'add failed' };
     }
   }
   if (req.op === 'rotate-generation') {

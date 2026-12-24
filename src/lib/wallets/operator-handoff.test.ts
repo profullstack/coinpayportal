@@ -17,6 +17,7 @@ const keys = vi.hoisted(() => ({
     keys.relayer = '0xNEW';
     return { names: [], replaced: force };
   }),
+  added: vi.fn(async (name: string, _g: () => string) => ({ names: ['SYSTEM_MNEMONIC_ETH', name] })),
   legacy: null as Map<string, string> | null,
   purged: [] as Array<{ table: string; filters: unknown[] }>,
   rotateGen: vi.fn(async (_g: () => string, n: number) => ({
@@ -31,6 +32,7 @@ vi.mock('./operator-keys', () => ({
   operatorHandoffExport: () => keys.current,
   unlockOperatorKeys: keys.unlockOperatorKeys,
   rotateGasRelayerMnemonic: keys.rotate,
+  addSystemMnemonic: keys.added,
   rotateSystemKeyGeneration: keys.rotateGen,
   legacyMnemonics: () => keys.legacy,
   exportSystemMnemonics: () => ({ generation: 3, groups: [{ names: ['SYSTEM_MNEMONIC_ETH'], mnemonic: 'm' }] }),
@@ -75,6 +77,15 @@ describe('operator handoff', () => {
     expect(keys.rotate).toHaveBeenCalledWith(expect.any(Function), false);
     keys.rotate.mockRejectedValueOnce(new Error('locked'));
     expect(await handleHandoffRequest('{"op":"rotate-gas-relayer","force":true}')).toEqual({ ok: false, error: 'locked' });
+  });
+
+  it('add-system-mnemonic seals a new chain seed and reports names only', async () => {
+    const r: any = await handleHandoffRequest('{"op":"add-system-mnemonic","name":"SYSTEM_MNEMONIC_NANO"}');
+    expect(r).toEqual({ ok: true, name: 'SYSTEM_MNEMONIC_NANO', sealed: 2 });
+    expect(keys.added).toHaveBeenCalledWith('SYSTEM_MNEMONIC_NANO', expect.any(Function));
+    expect(JSON.stringify(r)).not.toMatch(/mnemonic":|private/);
+    keys.added.mockRejectedValueOnce(new Error('SYSTEM_MNEMONIC_NANO already set; refusing to replace a payment seed'));
+    expect((await handleHandoffRequest('{"op":"add-system-mnemonic","name":"SYSTEM_MNEMONIC_NANO"}')).ok).toBe(false);
   });
 
   it('rotate-generation rotates, purges older unclaimed pool rows and reports public info only', async () => {
