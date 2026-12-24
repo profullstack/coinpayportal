@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WalletChain } from './identity';
 import { listPayments as listLnbitsPayments } from '@/lib/lightning/lnbits';
+import { fetchNanoWalletHistory } from './nano';
 
 /** Truncate an address for safe logging */
 function truncAddr(addr: string): string {
@@ -67,6 +68,7 @@ const REQUIRED_CONFIRMATIONS: Record<string, number> = {
   USDC_ETH: 12,
   USDC_POL: 128,
   USDC_SOL: 32,
+  NANO: 1,
 };
 
 // ──────────────────────────────────────────────
@@ -371,6 +373,25 @@ async function scanADATransactions(address: string): Promise<RawTransaction[]> {
   return results;
 }
 
+/**
+ * Nano: confirmed sends/receives plus receivables as pending incoming.
+ * Incoming rows are keyed by the sender's send block hash (see ./nano.ts).
+ */
+async function scanNANOTransactions(address: string): Promise<RawTransaction[]> {
+  const entries = await fetchNanoWalletHistory(address);
+  return entries.map((e) => ({
+    tx_hash: e.txHash,
+    from_address: e.fromAddress,
+    to_address: e.toAddress,
+    amount: e.amount,
+    fee_amount: '0',
+    block_number: e.height ?? undefined,
+    block_timestamp: e.timestamp,
+    confirmations: e.status === 'confirmed' ? 1 : 0,
+    status: e.status,
+  }));
+}
+
 // ──────────────────────────────────────────────
 // Unified Scanner
 // ──────────────────────────────────────────────
@@ -404,6 +425,8 @@ export async function scanTransactions(
       return scanXRPTransactions(address);
     case 'ADA':
       return scanADATransactions(address);
+    case 'NANO':
+      return scanNANOTransactions(address);
     default:
       return [];
   }
@@ -444,7 +467,7 @@ export async function upsertTransactions(
       from_address: raw.from_address,
       to_address: raw.to_address,
       fee_amount: raw.fee_amount ? parseFloat(raw.fee_amount) : null,
-      fee_currency: chain.includes('USDC') ? 'USDC' : chain,
+      fee_currency: chain.includes('USDC') ? 'USDC' : chain === 'NANO' ? 'XNO' : chain,
       confirmations: raw.confirmations || 0,
       block_number: raw.block_number || null,
       block_timestamp: raw.block_timestamp || null,

@@ -391,6 +391,7 @@ For checkout token pickers, use `GET /api/tokens`. It returns the same data plus
 | `XRP` | XRP |
 | `ADA` | Cardano |
 | `DOGE` | Dogecoin |
+| `NANO` | Nano (XNO) |
 
 **Example - cURL with API Key:**
 ```bash
@@ -427,7 +428,7 @@ const data = await response.json();
 ```javascript
 import { CoinPayClient } from '@profullstack/coinpay';
 
-const client = new CoinPayClient({ apiKey: 'cp_live_your_api_key' });
+const client = new CoinPayClient({ apiKey: process.env.COINPAY_API_KEY });
 
 // Get all supported coins
 const coins = await client.getSupportedCoins();
@@ -518,6 +519,7 @@ Generate a new payment request. This is the primary endpoint merchants use to ac
 | `USDC_POL` | USDC (Polygon) | USDC stablecoin on Polygon |
 | `USDC_BASE` | USDC (Base) | Native USDC stablecoin on Base |
 | `USDC_SOL` | USDC (Solana) | USDC stablecoin on Solana |
+| `NANO` | Nano (XNO) | Feeless Nano payments. Received sends are pocketed automatically; amounts have 30 decimals (1 XNO = 10^30 raw). |
 | `USDT_TRON` | USDT (TRON) | Tether TRC-20 on TRON. Also accepted as `currency: "usdt_tron"` or `"usdt_trc20"`. Off until the operator configures it (see below). |
 
 **Response:**
@@ -586,7 +588,7 @@ const data = await response.json();
 ```javascript
 import { CoinPayClient } from '@profullstack/coinpay';
 
-const client = new CoinPayClient({ apiKey: 'cp_live_your_api_key' });
+const client = new CoinPayClient({ apiKey: process.env.COINPAY_API_KEY });
 
 const payment = await client.createPayment({
   businessId: 'your-business-id',

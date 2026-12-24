@@ -25,6 +25,7 @@ export const SUPPORTED_CRYPTOCURRENCIES = [
   'ADA',
   'DOGE',
   'POL',
+  'NANO',
 ] as const;
 export type Cryptocurrency = (typeof SUPPORTED_CRYPTOCURRENCIES)[number];
 

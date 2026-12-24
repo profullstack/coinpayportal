@@ -27,6 +27,7 @@ const SUPPORTED_CRYPTOS = [
   { value: 'XRP', label: 'Ripple (XRP)' },
   { value: 'ADA', label: 'Cardano (ADA)' },
   { value: 'BNB', label: 'BNB Chain (BNB)' },
+  { value: 'NANO', label: 'Nano (XNO) — Feeless' },
   { value: 'USDT', label: 'Tether (USDT)' },
   { value: 'USDT_ETH', label: 'USDT (Ethereum)' },
   { value: 'USDT_POL', label: 'USDT (Polygon) — Low Fees' },

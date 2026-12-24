@@ -80,13 +80,20 @@ export async function POST(
     // Parse body
     const body = JSON.parse(rawBody);
     const { from_address, to_address, chain, amount, priority } = body;
+    // NANO only: pocket receivable funds without sending. Moves nothing out of
+    // the wallet, so the spend-limit / whitelist check does not apply.
+    const receiveOnly = chain === 'NANO' && body.receive_only === true;
 
-    if (!from_address || !to_address || !chain || !amount) {
+    if (receiveOnly) {
+      if (!from_address) {
+        return WalletErrors.badRequest('MISSING_FIELDS', 'from_address and chain are required');
+      }
+    } else if (!from_address || !to_address || !chain || !amount) {
       return WalletErrors.badRequest('MISSING_FIELDS', 'from_address, to_address, chain, and amount are required');
     }
 
     // Check security settings (spend limits, whitelist)
-    if (isValidChain(chain)) {
+    if (isValidChain(chain) && !receiveOnly) {
       const securityCheck = await checkTransactionAllowed(
         supabase,
         id,
@@ -102,14 +109,18 @@ export async function POST(
     // Prepare the unsigned transaction
     const result = await prepareTransaction(supabase, id, {
       from_address,
-      to_address,
+      to_address: receiveOnly ? from_address : to_address,
       chain,
-      amount,
+      amount: receiveOnly ? '0' : amount,
       priority,
+      ...(receiveOnly ? { receive_only: true } : {}),
     });
 
     if (!result.success) {
-      if (result.code === 'INVALID_CHAIN' || result.code === 'INVALID_ADDRESS' || result.code === 'INVALID_AMOUNT') {
+      if (
+        result.code === 'INVALID_CHAIN' || result.code === 'INVALID_ADDRESS' || result.code === 'INVALID_AMOUNT' ||
+        (chain === 'NANO' && (result.code === 'INSUFFICIENT_BALANCE' || result.code === 'NOTHING_TO_RECEIVE'))
+      ) {
         return WalletErrors.badRequest(result.code, result.error);
       }
       if (result.code === 'ADDRESS_NOT_FOUND') {

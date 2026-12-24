@@ -25,10 +25,19 @@ CoinPay never holds your funds. Payments flow through temporary addresses and ar
 | Dogecoin (DOGE) | Native | ✅ Active |
 | XRP Ledger (XRP) | Native | ⚠️ Limited |
 | Cardano (ADA) | Native | ⚠️ Limited |
+| Nano (XNO) | Native | ✅ Active |
 | USDC (Ethereum) | ERC-20 | ✅ Active |
 | USDC (Polygon) | ERC-20 | ✅ Active |
 | USDC (Solana) | SPL | ✅ Active |
 | USDT (Ethereum) | ERC-20 | ✅ Active |
+
+### How is Nano (XNO) different?
+
+A Nano payment arrives as a *receivable* send. CoinPay publishes the receive
+block for you, so it is pocketed automatically with no action from you or the
+payer. Nano has zero network fees and confirms in about a second. Amounts have
+30 decimals (1 XNO = 10^30 raw); where the API carries raw units they are
+integer strings. Addresses start with `nano_`; the chain code is `NANO`.
 
 ### How long does payment detection take?
 

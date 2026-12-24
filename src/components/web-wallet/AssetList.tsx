@@ -175,6 +175,7 @@ function getSymbol(chain: string): string {
     ETH: 'ETH',
     POL: 'POL',
     SOL: 'SOL',
+    NANO: 'XNO',
     USDC_ETH: 'USDC',
     USDC_POL: 'USDC',
     USDC_SOL: 'USDC',

@@ -28,6 +28,7 @@ const SAMPLES = {
   solana: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
   bitcoin: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
   tron: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+  nano: 'nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d',
 };
 
 /**
@@ -37,7 +38,7 @@ const SAMPLES = {
  * symbol is added to `CRYPTO_NAMES` without a decision recorded here, the last
  * test in this file fails and forces that decision to be made explicitly.
  */
-const EXPECTED_FAMILY: Record<string, 'evm' | 'solana' | 'bitcoin' | 'tron' | 'other'> = {
+const EXPECTED_FAMILY: Record<string, 'evm' | 'solana' | 'bitcoin' | 'tron' | 'nano' | 'other'> = {
   BTC: 'bitcoin',
   BCH: 'other',
   ETH: 'evm',
@@ -47,6 +48,7 @@ const EXPECTED_FAMILY: Record<string, 'evm' | 'solana' | 'bitcoin' | 'tron' | 'o
   XRP: 'other',
   ADA: 'other',
   DOGE: 'other',
+  NANO: 'nano',
   // Bare stablecoin tickers settle as ERC-20 on Ethereum.
   USDT: 'evm',
   USDC: 'evm',

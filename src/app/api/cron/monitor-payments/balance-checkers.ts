@@ -11,6 +11,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 import { fetchWithTimeout } from '@/lib/http/fetch-timeout';
 import { getSoChainBalance, satoshisToNumber } from '@/lib/blockchain/sochain';
 import { evmRpcCall, type EvmBaseChain } from '@/lib/web-wallet/evm-rpc';
+import { createNanoRpc, getNanoAccountState, rawToXnoNumber } from '@/lib/nano';
 
 /**
  * CashAddr charset for decoding
@@ -130,6 +131,7 @@ export const RPC_ENDPOINTS: Record<string, string> = {
   XRP: process.env.XRP_RPC_URL || 'https://xrplcluster.com',
   ADA: process.env.ADA_RPC_URL || 'https://cardano-mainnet.blockfrost.io/api/v0',
   BASE: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+  NANO: process.env.NANO_RPC_URL || 'https://rpc.nano.to',
 };
 
 const EVM_TOKENS = {
@@ -434,6 +436,24 @@ export async function checkXRPBalance(address: string, rpcUrl: string): Promise<
 }
 
 /**
+ * Check balance for a Nano (XNO) address: confirmed balance + confirmed
+ * receivable. A payment to an address stays "receivable" until that account
+ * publishes a receive block, which a fresh payment address never has, so the
+ * balance alone would read 0 for every unforwarded payment. Summed in raw
+ * (BigInt) and converted to an XNO number only at the end, for the shared
+ * tolerance comparison. Throws on a node failure rather than reading 0.
+ */
+export async function checkNanoBalance(address: string, rpcUrl: string): Promise<number> {
+  try {
+    const state = await getNanoAccountState(address, createNanoRpc(rpcUrl));
+    return rawToXnoNumber(state.balanceRaw + state.receivableRaw);
+  } catch (error) {
+    console.error(`Error checking NANO balance for ${address}:`, error);
+    throw new Error('Unable to determine NANO balance', { cause: error });
+  }
+}
+
+/**
  * Check balance for a Cardano (ADA) address using Blockfrost API
  */
 export async function checkADABalance(address: string, rpcUrl: string): Promise<number> {
@@ -568,6 +588,8 @@ export async function checkBalance(address: string, blockchain: string): Promise
       return checkXRPBalance(address, RPC_ENDPOINTS.XRP);
     case 'ADA':
       return checkADABalance(address, RPC_ENDPOINTS.ADA);
+    case 'NANO':
+      return checkNanoBalance(address, RPC_ENDPOINTS.NANO);
     default:
       console.error(`Unsupported blockchain: ${blockchain}`);
       throw new Error(`Unsupported blockchain: ${blockchain}`);

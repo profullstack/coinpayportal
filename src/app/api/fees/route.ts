@@ -6,7 +6,7 @@ import { isUsdtTronEnabled } from '@/lib/wallets/system-wallet';
  * Supported blockchains for fee estimation
  */
 const BASE_BLOCKCHAINS = [
-  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB',
+  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
 ];

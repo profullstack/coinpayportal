@@ -33,7 +33,7 @@ interface Wallet {
  * as long as the payee address is typed in by hand.
  */
 const ALL_CRYPTOS = [
-  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB',
+  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL',
 ];

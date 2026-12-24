@@ -28,7 +28,7 @@ export interface PoolAddress {
 
 /** Coins the pool keeps ready (the ones CoinPay mints deposit addresses for). */
 export const POOL_CRYPTOS: SystemBlockchain[] = [
-  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB',
+  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL', 'USDT_TRON',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
 ];

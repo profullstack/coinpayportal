@@ -41,6 +41,8 @@ function mapCurrencyToBlockchain(currency: string): Blockchain | null {
     'xrp': 'XRP',
     'ada': 'ADA',
     'bnb': 'BNB',
+    'nano': 'NANO',
+    'xno': 'NANO',
     // Stablecoins (use parent chain)
     'usdt': 'USDT',      // ERC-20 on Ethereum
     'usdt_eth': 'USDT_ETH',

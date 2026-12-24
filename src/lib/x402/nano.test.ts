@@ -13,6 +13,7 @@ import { addressesEqual, normalizeAddressForNetwork } from './address';
 
 // The genesis account: a published key/address pair, so the checksum is
 // checked against the network's own encoding rather than against itself.
+// threatcrush-disable-next-line secret-hex-token
 const GENESIS_KEY = 'E89208DD038FBB269987689621D52292AE9C35941A7484756ECCED92A65093BA';
 const GENESIS_XRB = 'xrb_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3';
 const GENESIS_NANO = GENESIS_XRB.replace('xrb_', 'nano_');
@@ -193,5 +194,42 @@ describe('verifyNanoBlock', () => {
     } finally {
       if (previous !== undefined) process.env.NANO_RPC_URL = previous;
     }
+  });
+});
+
+describe('Nano proof hardening', () => {
+  const NOW = 1_800_000_000_000;
+
+  it('accepts a fresh block inside the age window', async () => {
+    const rpc = rpcReturning(sendBlock({ local_timestamp: String(NOW / 1000 - 60) }));
+    const r = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT, amountRaw: PRICE, maxAgeSeconds: 900, now: NOW }, rpc);
+    expect(r.valid).toBe(true);
+  });
+
+  it('refuses an old send to the same merchant (someone else\'s payment)', async () => {
+    const rpc = rpcReturning(sendBlock({ local_timestamp: String(NOW / 1000 - 86_400) }));
+    const r = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT, amountRaw: PRICE, maxAgeSeconds: 900, now: NOW }, rpc);
+    expect(r).toMatchObject({ valid: false });
+    expect((r as any).error).toMatch(/old/);
+  });
+
+  it('refuses when the window is asked for but the node gives no timestamp', async () => {
+    const rpc = rpcReturning(sendBlock());
+    const r = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT, amountRaw: PRICE, maxAgeSeconds: 900, now: NOW }, rpc);
+    expect(r).toMatchObject({ valid: false });
+  });
+
+  it('ignores block age when no window is given (settlement re-check)', async () => {
+    const rpc = rpcReturning(sendBlock({ local_timestamp: '1' }));
+    const r = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT, amountRaw: PRICE }, rpc);
+    expect(r.valid).toBe(true);
+  });
+
+  it('accepts a merchant payTo written in upper case or with the xrb_ prefix', async () => {
+    const rpc = rpcReturning(sendBlock());
+    const upper = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT.toUpperCase(), amountRaw: PRICE }, rpc);
+    const legacy = await verifyNanoBlock({ blockHash: HASH, payTo: MERCHANT.replace('nano_', 'xrb_'), amountRaw: PRICE }, rpc);
+    expect(upper.valid).toBe(true);
+    expect(legacy.valid).toBe(true);
   });
 });

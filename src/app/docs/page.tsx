@@ -1365,6 +1365,7 @@ data.coins.filter(c => c.is_active).forEach(coin => {
                 { symbol: 'XRP', name: 'XRP' },
                 { symbol: 'ADA', name: 'Cardano' },
                 { symbol: 'DOGE', name: 'Dogecoin' },
+                { symbol: 'NANO', name: 'Nano (XNO)' },
               ].map((crypto) => (
                 <div key={crypto.symbol} className="p-3 rounded-lg bg-slate-800/50 border border-white/10">
                   <code className="text-purple-400 font-mono">{crypto.symbol}</code>

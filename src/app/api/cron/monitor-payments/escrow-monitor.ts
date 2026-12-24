@@ -205,7 +205,7 @@ async function settleReleasedEscrows(supabase: SupabaseClient): Promise<void> {
 
   // Chains that support automated on-chain settlement
   const SETTLEABLE_CHAINS = [
-    'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'BNB', 'DOGE', 'XRP', 'ADA',
+    'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'BNB', 'DOGE', 'XRP', 'ADA', 'NANO',
     'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL',
     'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
   ];

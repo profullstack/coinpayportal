@@ -11,6 +11,8 @@ import { isValidChain } from './identity';
 import { checkTransactionAllowed } from './settings';
 import { evmRpcCall } from './evm-rpc';
 import { keccak_256 } from '@noble/hashes/sha3.js';
+import { bindNanoSignedTx, verifyNanoChain, NANO_EXPLORER_BLOCK, type NanoUnsignedTx } from './nano';
+import { createNanoRpc, publishNanoBlock, type NanoRpcCall, type NanoStateBlock } from '@/lib/nano';
 
 /** Truncate an address for safe logging */
 function truncAddr(addr: string): string {
@@ -25,7 +27,7 @@ function truncAddr(addr: string): string {
 export interface BroadcastInput {
   /** ID of the prepared transaction */
   tx_id: string;
-  /** Signed transaction hex (EVM/BTC) or base64 (SOL) */
+  /** Signed transaction hex (EVM/BTC), base64 (SOL) or JSON (NANO, see ./nano.ts) */
   signed_tx: string;
   chain: string;
 }
@@ -57,6 +59,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDT_ETH: 'https://etherscan.io/tx/',
   USDT_POL: 'https://polygonscan.com/tx/',
   USDT_SOL: 'https://explorer.solana.com/tx/',
+  NANO: NANO_EXPLORER_BLOCK,
 };
 
 // ──────────────────────────────────────────────
@@ -451,6 +454,77 @@ async function verifySolBinding(
   return { verified: false, reason: 'solana: recipient present, amount not decodable here' };
 }
 
+/**
+ * NANO binding. The signed blocks must hash to exactly the blocks prepare
+ * stored (a Nano block hash covers every field that moves money), each
+ * signature must verify against the account, and the stored chain must still
+ * pay the recorded recipient the recorded amount. On success the blocks to
+ * publish are the STORED blocks (with their stored work) plus the signatures.
+ */
+function verifyNanoBinding(
+  signedTx: string,
+  metadata: Record<string, any> | null | undefined,
+  expected: { from_address: string | null; to_address: string | null },
+): { verified: boolean; reason?: string; mismatch?: boolean; blocks?: { subtype: 'open' | 'receive' | 'send'; block: NanoStateBlock; hash: string }[] } {
+  const prepared = metadata?.unsigned_tx as NanoUnsignedTx | undefined;
+  if (!prepared || prepared.type !== 'nano' || !expected.from_address) {
+    return { verified: false, mismatch: true, reason: 'no prepared Nano chain on the row' };
+  }
+  const receiveOnly = metadata?.nano_receive_only === true;
+  let send: { destination: string; amountRaw: bigint } | undefined;
+  if (!receiveOnly) {
+    let amountRaw: bigint;
+    try {
+      amountRaw = BigInt(String(metadata?.nano_amount_raw ?? ''));
+    } catch {
+      return { verified: false, mismatch: true, reason: 'prepared Nano amount missing' };
+    }
+    if (!expected.to_address) return { verified: false, mismatch: true, reason: 'prepared recipient missing' };
+    send = { destination: expected.to_address, amountRaw };
+  }
+  const chainCheck = verifyNanoChain(prepared, { account: expected.from_address, send, receiveOnly });
+  if (!chainCheck.ok) return { verified: false, mismatch: true, reason: `prepared chain: ${chainCheck.reason}` };
+
+  const bound = bindNanoSignedTx(signedTx, prepared);
+  if (!bound.ok) return { verified: false, mismatch: true, reason: bound.reason };
+  return { verified: true, blocks: bound.blocks };
+}
+
+/**
+ * Publish a bound Nano chain in order. Returns the send block's hash (or the
+ * last receive's, for a receive-only chain). A failure part-way leaves the
+ * earlier blocks published — they are valid on their own (receives only
+ * pocket funds) — and is reported with the hashes that did go out.
+ */
+async function broadcastNanoChain(
+  blocks: { subtype: 'open' | 'receive' | 'send'; block: NanoStateBlock; hash: string }[],
+  rpc: NanoRpcCall = createNanoRpc(),
+): Promise<{ txHash: string; published: string[] }> {
+  const published: string[] = [];
+  for (const b of blocks) {
+    try {
+      const hash = await publishNanoBlock(b.block, b.subtype, rpc);
+      if (hash !== b.hash) throw new Error(`node returned hash ${hash}, expected ${b.hash}`);
+      published.push(hash);
+    } catch (err: any) {
+      const e = new Error(
+        `Nano ${b.subtype} block ${published.length + 1}/${blocks.length} rejected: ${err?.message || err}` +
+          (published.length ? ` (published: ${published.join(', ')})` : ''),
+      );
+      (e as any).published = published;
+      throw e;
+    }
+  }
+  const send = blocks.find((b) => b.subtype === 'send');
+  return { txHash: send ? send.hash : published[published.length - 1], published };
+}
+
+/** Test hook: inject the Nano RPC used by broadcast. */
+let nanoBroadcastRpc: NanoRpcCall | undefined;
+export function __setNanoBroadcastRpc(rpc: NanoRpcCall | undefined): void {
+  nanoBroadcastRpc = rpc;
+}
+
 async function verifySignedTxBinding(
   chain: string,
   signedTx: string,
@@ -591,10 +665,20 @@ export async function broadcastTransaction(
   }
 
   // Bind the signed bytes to what was prepared before anything is broadcast.
-  const binding = await verifySignedTxBinding(chain, input.signed_tx, {
-    to_address: txRecord.to_address,
-    amount: txRecord.amount,
-  });
+  const nanoBinding =
+    chain === 'NANO'
+      ? verifyNanoBinding(input.signed_tx, txRecord.metadata, {
+          from_address: txRecord.from_address,
+          to_address: txRecord.to_address,
+        })
+      : null;
+  const nanoReceiveOnly = chain === 'NANO' && txRecord.metadata?.nano_receive_only === true;
+  const binding = nanoBinding
+    ? { verified: nanoBinding.verified, reason: nanoBinding.reason, mismatch: nanoBinding.mismatch }
+    : await verifySignedTxBinding(chain, input.signed_tx, {
+        to_address: txRecord.to_address,
+        amount: txRecord.amount,
+      });
 
   if (!binding.verified && binding.mismatch) {
     // A decoded mismatch is unambiguous: refuse it.
@@ -650,7 +734,9 @@ export async function broadcastTransaction(
   // `to_address` and `amount` come from the prepared record rather than the
   // request, and the binding check above has already refused any signed
   // transaction that disagrees with them on the chains it can decode.
-  if (txRecord.to_address && txRecord.amount !== null && txRecord.amount !== undefined) {
+  // A Nano receive-only chain moves nothing out of the wallet (it pockets
+  // funds sent to it), so spend limits and the whitelist do not apply.
+  if (!nanoReceiveOnly && txRecord.to_address && txRecord.amount !== null && txRecord.amount !== undefined) {
     const securityCheck = await checkTransactionAllowed(
       supabase,
       walletId,
@@ -679,6 +765,7 @@ export async function broadcastTransaction(
   // Broadcast to the network
   const rpc = getRpcEndpoints();
   let txHash: string;
+  let nanoPublished: string[] | undefined;
 
   try {
     switch (chain) {
@@ -708,6 +795,14 @@ export async function broadcastTransaction(
       case 'USDT_SOL':
         txHash = await withRetry(() => broadcastSOL(input.signed_tx, rpc.SOL));
         break;
+      case 'NANO': {
+        // No retry wrapper: blocks chain on `previous`, and a retry after a
+        // partial publish would resend blocks the node already has.
+        const out = await broadcastNanoChain(nanoBinding!.blocks!, nanoBroadcastRpc);
+        txHash = out.txHash;
+        nanoPublished = out.published;
+        break;
+      }
       default:
         return { success: false, error: `Unsupported chain: ${chain}`, code: 'UNSUPPORTED_CHAIN' };
     }
@@ -717,7 +812,11 @@ export async function broadcastTransaction(
       .from('wallet_transactions')
       .update({
         status: 'failed',
-        metadata: { ...txRecord.metadata, failure_reason: err.message },
+        metadata: {
+          ...txRecord.metadata,
+          failure_reason: err.message,
+          ...(Array.isArray(err?.published) && err.published.length ? { nano_published: err.published } : {}),
+        },
       })
       .eq('id', input.tx_id);
 
@@ -726,6 +825,20 @@ export async function broadcastTransaction(
   }
 
   console.log(`[Broadcast] Success: tx ${input.tx_id} → hash ${txHash} on ${chain} (from=${truncAddr(txRecord.from_address || '')} to=${truncAddr(txRecord.to_address || '')} amount=${txRecord.amount})`);
+
+  const explorerBase = EXPLORER_URLS[chain] || '';
+
+  if (nanoReceiveOnly) {
+    // The row was only the vehicle that bound this broadcast to the prepared
+    // chain. Each receive is recorded by the indexer under its source send
+    // hash (the row a pending receivable already has), so keeping this row
+    // would count the same funds twice.
+    await supabase.from('wallet_transactions').delete().eq('id', input.tx_id);
+    return {
+      success: true,
+      data: { tx_hash: txHash, chain, status: 'confirming', explorer_url: explorerBase + txHash },
+    };
+  }
 
   // Update DB with real tx hash and confirming status
   await supabase
@@ -740,11 +853,10 @@ export async function broadcastTransaction(
         // prepared row, so downstream accounting knows what it can rely on.
         binding_verified: binding.verified,
         ...(binding.verified ? {} : { binding_unverified_reason: binding.reason }),
+        ...(nanoPublished ? { nano_published: nanoPublished } : {}),
       },
     })
     .eq('id', input.tx_id);
-
-  const explorerBase = EXPLORER_URLS[chain] || '';
 
   return {
     success: true,

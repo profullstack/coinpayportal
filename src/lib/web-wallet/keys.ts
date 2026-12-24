@@ -29,6 +29,7 @@ import { ripemd160 } from '@noble/hashes/legacy.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import type { WalletChain } from './identity';
+import { deriveNanoKeyPair, bytesToHex as nanoBytesToHex } from '@/lib/nano';
 
 // ──────────────────────────────────────────────
 // Types
@@ -71,6 +72,7 @@ export const DERIVABLE_CHAINS = [
   'ADA',
   'BNB',
   'LN',
+  'NANO',
   // USDC tokens (same address as parent chain)
   'USDC_ETH',
   'USDC_POL',
@@ -98,6 +100,7 @@ export const DERIVABLE_CHAIN_INFO: Record<DerivableChain, { name: string; symbol
   ADA: { name: 'Cardano', symbol: 'ADA' },
   BNB: { name: 'BNB Smart Chain', symbol: 'BNB' },
   LN: { name: 'Lightning Network', symbol: 'LN' },
+  NANO: { name: 'Nano', symbol: 'XNO' },
   USDC_ETH: { name: 'USDC (Ethereum)', symbol: 'USDC' },
   USDC_POL: { name: 'USDC (Polygon)', symbol: 'USDC' },
   USDC_SOL: { name: 'USDC (Solana)', symbol: 'USDC' },
@@ -244,6 +247,8 @@ export async function deriveKeyForChain(
       return deriveADA(seed, index);
     case 'LN':
       return deriveLN(seed, index);
+    case 'NANO':
+      return deriveNANO(seed, index);
     default:
       throw new Error(`Unsupported chain: ${chain}`);
   }
@@ -463,6 +468,23 @@ async function deriveSOL(
     publicKey, // base58
     privateKey,
     derivationPath: path,
+    index,
+  };
+}
+
+/**
+ * Derive a Nano account: SLIP-10 ed25519 at m/44'/165'/index' with the
+ * blake2b-512 flavour of Ed25519 Nano signs with. publicKey is 64 hex (the
+ * account key encoded in the nano_ address); privateKey is 64 hex.
+ */
+function deriveNANO(seed: Uint8Array, index: number): DerivedKey {
+  const kp = deriveNanoKeyPair(seed, index);
+  return {
+    chain: 'NANO',
+    address: kp.address,
+    publicKey: nanoBytesToHex(kp.publicKey).toLowerCase(),
+    privateKey: nanoBytesToHex(kp.privateKey).toLowerCase(),
+    derivationPath: kp.path,
     index,
   };
 }

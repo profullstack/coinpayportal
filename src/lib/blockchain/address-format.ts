@@ -9,6 +9,7 @@
  */
 
 import { isValidTronAddress } from '@/lib/tron/address-codec';
+import { isValidNanoAddress, normalizeNanoAddress } from '@/lib/x402/nano';
 
 /**
  * Map a payment blockchain (which may be a token variant like USDC_SOL) to the
@@ -67,6 +68,9 @@ export function isValidPayoutAddress(address: string, blockchain: string): boole
       // Full base58check: a mistyped character fails the checksum here
       // instead of sending USDT to an address nobody holds.
       return isValidTronAddress(address);
+    case 'NANO':
+      // Full checksum (blake2b-40); `xrb_` legacy prefix and case accepted.
+      return isValidNanoAddress(normalizeNanoAddress(address));
     default:
       return null; // DOGE/XRP/ADA/BNB — no format validator; trust the caller.
   }

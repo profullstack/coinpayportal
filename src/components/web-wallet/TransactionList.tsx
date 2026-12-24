@@ -29,6 +29,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDC_ETH: 'https://etherscan.io/tx/',
   USDC_POL: 'https://polygonscan.com/tx/',
   USDC_SOL: 'https://explorer.solana.com/tx/',
+  NANO: 'https://blocklattice.io/block/',
 };
 
 function getExplorerUrl(chain: string, txHash: string): string | null {
@@ -178,6 +179,7 @@ function getChainSymbol(chain: string): string {
     XRP: 'XRP',
     ADA: 'ADA',
     BNB: 'BNB',
+    NANO: 'XNO',
   };
 
   return map[chain] || chain;

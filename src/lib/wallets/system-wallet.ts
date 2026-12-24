@@ -26,6 +26,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 import { ethers } from 'ethers';
 import { createHmac } from 'crypto';
 import { deriveTronWallet } from '../tron/address';
+import { bytesToHex as nanoBytesToHex, deriveNanoKeyPair } from '../nano';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getFeePercentage, FEE_PERCENTAGE_FREE, FEE_PERCENTAGE_PAID } from '../payments/fees';
 import {
@@ -52,7 +53,7 @@ import { claimPoolAddress } from './address-pool';
  */
 export type SystemBlockchain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC' | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
 
@@ -894,6 +895,14 @@ export async function deriveSystemPaymentAddress(
       const tron = deriveTronWallet(mnemonic, index);
       wallet = { address: tron.address, privateKey: tron.privateKey };
       derivationPath = tron.derivationPath;
+      break;
+    }
+    case 'NANO': {
+      // SLIP-10 ed25519 m/44'/165'/i' (the Nano wallet standard). Private key
+      // is stored as 64 hex chars like the other chains.
+      const nano = deriveNanoKeyPair(mnemonicToSeedSync(mnemonic), index);
+      wallet = { address: nano.address, privateKey: nanoBytesToHex(nano.privateKey).toLowerCase() };
+      derivationPath = nano.path;
       break;
     }
     default:
