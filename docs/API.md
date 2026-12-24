@@ -428,7 +428,7 @@ const data = await response.json();
 ```javascript
 import { CoinPayClient } from '@profullstack/coinpay';
 
-const client = new CoinPayClient({ apiKey: 'cp_live_your_api_key' });
+const client = new CoinPayClient({ apiKey: process.env.COINPAY_API_KEY });
 
 // Get all supported coins
 const coins = await client.getSupportedCoins();
@@ -588,7 +588,7 @@ const data = await response.json();
 ```javascript
 import { CoinPayClient } from '@profullstack/coinpay';
 
-const client = new CoinPayClient({ apiKey: 'cp_live_your_api_key' });
+const client = new CoinPayClient({ apiKey: process.env.COINPAY_API_KEY });
 
 const payment = await client.createPayment({
   businessId: 'your-business-id',

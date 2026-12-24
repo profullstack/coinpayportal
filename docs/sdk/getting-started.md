@@ -33,7 +33,7 @@ The SDK has zero dependencies — it uses the native `fetch` API (Node 18+ / mod
 import { CoinPayClient, Blockchain } from '@profullstack/coinpay';
 
 const client = new CoinPayClient({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
   // baseUrl: 'https://coinpayportal.com/api',  // default
   // timeout: 30000,                              // default: 30s
 });
@@ -341,7 +341,7 @@ const app = express();
 
 // Initialize x402 with your wallet addresses
 const x402 = createX402Middleware({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
   payTo: {
     ethereum: '0xYourEthAddress',
     base: '0xYourBaseAddress',

@@ -96,7 +96,7 @@ pnpm add -g @profullstack/coinpay
 import { CoinPayClient, Blockchain } from '@profullstack/coinpay';
 
 const client = new CoinPayClient({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
 });
 
 const { payment } = await client.createPayment({
