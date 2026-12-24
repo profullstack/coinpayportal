@@ -39,6 +39,7 @@ export const SUPPORTED_CHAINS: readonly SupportedChain[] = [
   { symbol: 'ADA', name: 'Cardano', evm: false },
   { symbol: 'DOGE', name: 'Dogecoin', evm: false },
   { symbol: 'BCH', name: 'Bitcoin Cash', evm: false },
+  { symbol: 'NANO', name: 'Nano', evm: false },
 ];
 
 /**

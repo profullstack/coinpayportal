@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
  */
 export type Blockchain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
@@ -134,6 +134,7 @@ const TOKEN_DECIMALS: Record<string, number> = {
   XRP: 6,
   ADA: 6,
   BNB: 18,
+  NANO: 30, // 1 XNO = 10^30 raw
   USDT: 6,
   USDT_ETH: 6,
   USDT_POL: 6,
@@ -168,6 +169,7 @@ const PAYMENT_SCHEMES: Record<Blockchain, string> = {
   XRP: 'ripple',
   ADA: 'web+cardano', // CIP-13 Cardano URI scheme
   BNB: 'ethereum', // BNB Chain is EVM compatible
+  NANO: 'nano',
   USDT: 'ethereum', // USDT is ERC-20
   USDT_ETH: 'ethereum',
   USDT_POL: 'ethereum',
@@ -232,6 +234,15 @@ function buildPaymentURI(params: PaymentQRParams): string {
   // carries only the address and the page shows the exact amount to send.
   if (blockchain === 'USDT_TRON') {
     return address;
+  }
+
+  // Nano URI spec: the amount is in raw (10^30 per XNO), not XNO.
+  if (blockchain === 'NANO') {
+    const nanoParams: string[] = [];
+    if (amount) nanoParams.push(`amount=${toSmallestUnit(amount, blockchain)}`);
+    if (label) nanoParams.push(`label=${encodeURIComponent(label)}`);
+    if (message) nanoParams.push(`message=${encodeURIComponent(message)}`);
+    return nanoParams.length ? `nano:${address}?${nanoParams.join('&')}` : `nano:${address}`;
   }
 
   // Handle EVM chains (ETH, POL, USDC_ETH, USDC_POL) - EIP-681 format

@@ -82,6 +82,8 @@ const CURRENCY_TO_BLOCKCHAIN: Record<string, Blockchain> = {
   xrp: 'XRP',
   ada: 'ADA',
   bnb: 'BNB',
+  nano: 'NANO',
+  xno: 'NANO',
   usdt: 'USDT',
   usdt_eth: 'USDT_ETH',
   usdt_pol: 'USDT_POL',

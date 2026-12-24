@@ -22,6 +22,45 @@ afterEach(() => {
 });
 
 describe('cron balance checkers', () => {
+  it('counts NANO balance plus confirmed receivable, summed in raw', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        balance: '1000000000000000000000000000000',
+        confirmed_balance: '1000000000000000000000000000000',
+        // An unpocketed payment: 2.5 XNO receivable
+        confirmed_receivable: '2500000000000000000000000000000',
+        frontier: 'A'.repeat(64),
+        confirmed_frontier: 'A'.repeat(64),
+        confirmed_height: '3',
+      }),
+    });
+
+    const balance = await checkBalance('nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d', 'NANO');
+
+    expect(balance).toBe(3.5);
+    const [, opts] = mockFetch.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(opts.body as string);
+    expect(body.action).toBe('account_info');
+    expect(body.include_confirmed).toBe('true');
+  });
+
+  it('reads an unopened NANO payment address as its receivable', async () => {
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ error: 'Account not found' }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ blocks: { ['B'.repeat(64)]: { amount: '7000000000000000000000000000000', source: 'nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d' } } }),
+      });
+
+    await expect(checkBalance('nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d', 'NANO')).resolves.toBe(7);
+  });
+
+  it('throws on a NANO node failure instead of reading 0', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({}) });
+    await expect(checkBalance('nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d', 'NANO')).rejects.toThrow('Unable to determine NANO balance');
+  });
+
   it('uses eth_call balanceOf for USDT_POL', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

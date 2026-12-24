@@ -199,8 +199,12 @@ describe('Payment Fee Calculations', () => {
         expect(STATIC_NETWORK_FEES_USD['BNB']).toBe(0.10);
       });
 
-      it('should have all fees as positive numbers', () => {
+      it('should have all fees as positive numbers (Nano is feeless: 0)', () => {
         for (const [chain, fee] of Object.entries(STATIC_NETWORK_FEES_USD)) {
+          if (chain === 'NANO') {
+            expect(fee).toBe(0);
+            continue;
+          }
           expect(fee).toBeGreaterThan(0);
           expect(typeof fee).toBe('number');
         }

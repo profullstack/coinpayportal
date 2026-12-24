@@ -48,6 +48,8 @@ import { isRetiredAddress } from './retired-addresses';
 import { getCommissionWallet, deriveSolanaFeePayer, deriveTronRelayerWallet, type SystemBlockchain } from './system-wallet';
 import { OperatorKeysLockedError, openPaymentAddressKey } from './operator-keys';
 import { forwardTronUsdtSplit } from '../tron/forward';
+import { forwardNanoSplit } from '../payments/nano-forwarding';
+import { createNanoRpc } from '../nano';
 import { checkBalance as checkAddressBalance } from '@/app/api/cron/monitor-payments/balance-checkers';
 
 const EVM_TOKEN_CONFIG = {
@@ -942,6 +944,20 @@ export async function forwardPaymentSecurely(
         merchantTxHash = tokenTxHashes.merchantTxHash;
         platformTxHash = tokenTxHashes.platformTxHash;
         console.log(`[SECURE] Forwarded Solana token payment ${paymentId} in single tx: ${merchantTxHash}`);
+      } else if (addressData.cryptocurrency === 'NANO') {
+        // Nano: exact raw split of what the address holds (receivables
+        // pocketed first), merchant then platform, strictly one after the
+        // other because both sends chain on the same account frontier.
+        const nanoTx = await forwardNanoSplit(
+          sensitiveData.privateKey,
+          addressData.merchant_wallet,
+          addressData.commission_wallet,
+          feePercentage,
+          { rpc: createNanoRpc(rpcUrl) }
+        );
+        merchantTxHash = nanoTx.merchantTxHash;
+        platformTxHash = nanoTx.platformTxHash;
+        console.log(`[SECURE] Forwarded NANO payment ${paymentId}: merchant=${merchantTxHash}, platform=${platformTxHash}`);
       } else if (provider.sendTransaction) {
         // Use split transaction for all providers that support it
         // This is more efficient and handles fee deduction properly

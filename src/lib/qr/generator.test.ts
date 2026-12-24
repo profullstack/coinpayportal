@@ -271,12 +271,20 @@ describe('QR Code Generator', () => {
       ['BNB', EVM, /^ethereum:0xB979219AF07eBaFe39422b5A3Cb5Bcc8ae329062@56\?value=5021507000000000000$/],
       ['USDT_SOL', SOLA, /^solana:7EqQ.+\?amount=5.021507&spl-token=Es9vMFrzaCERmJfrF4H2FYDUTR4o4M2xq9knkXJmNQp7$/],
       ['USDT_TRON', 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', /^TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf$/],
+      // Nano URI spec: amount in raw (10^30 per XNO)
+      ['NANO', 'nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d', /^nano:nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d\?amount=5021507000000000000000000000000$/],
     ];
 
     it.each(cases)('%s encodes', async (blockchain, address, uri) => {
       vi.mocked(QRCode.toDataURL).mockResolvedValueOnce('data:image/png;base64,test');
       await generatePaymentQR({ blockchain: blockchain as any, address, amount: 5.021507 });
       expect(vi.mocked(QRCode.toDataURL).mock.lastCall?.[0]).toMatch(uri);
+    });
+
+    it('encodes a Nano amount in exact raw, without float noise', async () => {
+      vi.mocked(QRCode.toDataURL).mockResolvedValueOnce('data:image/png;base64,test');
+      await generatePaymentQR({ blockchain: 'NANO', address: 'nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d', amount: 0.1 });
+      expect(vi.mocked(QRCode.toDataURL).mock.lastCall?.[0]).toBe('nano:nano_1pu7p5n3ghq1i1p4rhmek41f5add1uh34xpb94nkbxe8g4a6x1p69emk8y1d?amount=100000000000000000000000000000');
     });
 
     it('converts an amount small enough to stringify in exponent form', async () => {

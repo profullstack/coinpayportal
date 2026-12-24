@@ -306,7 +306,7 @@ export function HomeContent() {
                   </svg>
                 ),
                 title: 'Multi-Chain Wallet',
-                description: 'Non-custodial web wallet with BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, plus USDT and USDC on Ethereum, Polygon, and Solana.',
+                description: 'Non-custodial web wallet with BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, XNO, plus USDT and USDC on Ethereum, Polygon, and Solana.',
               },
               {
                 icon: (
@@ -365,6 +365,7 @@ export function HomeContent() {
               { name: 'Dogecoin', symbol: 'DOGE', icon: 'Ð', color: 'from-yellow-500 to-lime-500' },
               { name: 'Ripple', symbol: 'XRP', icon: '✕', color: 'from-sky-500 to-cyan-500' },
               { name: 'Cardano', symbol: 'ADA', icon: '◌', color: 'from-indigo-500 to-blue-500' },
+              { name: 'Nano', symbol: 'XNO', icon: 'Ӿ', color: 'from-sky-400 to-blue-500' },
               { name: 'Tether', symbol: 'USDT', icon: '₮', color: 'from-emerald-500 to-green-500' },
               { name: 'USD Coin', symbol: 'USDC', icon: '$', color: 'from-blue-500 to-cyan-500' },
             ].map((chain, index) => (
@@ -1188,7 +1189,7 @@ pnpm coinpay-wallet history d10b1358`}
                 {[
                   {
                     title: '8 Assets, 5 Blockchains',
-                    desc: 'BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, plus USDT and USDC on Ethereum, Polygon, and Solana.',
+                    desc: 'BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, XNO, plus USDT and USDC on Ethereum, Polygon, and Solana.',
                   },
                   {
                     title: 'Signature Authentication',

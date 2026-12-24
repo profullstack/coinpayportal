@@ -307,6 +307,7 @@ export default function CreatePaymentPage() {
       ripple: `https://xrpscan.com/tx/${txHash}`,
       ada: `https://cardanoscan.io/transaction/${txHash}`,
       cardano: `https://cardanoscan.io/transaction/${txHash}`,
+      nano: `https://blocklattice.io/block/${txHash}`,
     };
     return explorers[blockchain?.toLowerCase()] || `https://blockchair.com/search?q=${txHash}`;
   };
@@ -322,6 +323,7 @@ export default function CreatePaymentPage() {
     { value: 'xrp', label: 'Ripple (XRP)', walletType: 'XRP', fallbackFee: 0.001 },
     { value: 'ada', label: 'Cardano (ADA)', walletType: 'ADA', fallbackFee: 0.20 },
     { value: 'bnb', label: 'BNB Chain (BNB)', walletType: 'BNB', fallbackFee: 0.10 },
+    { value: 'nano', label: 'Nano (XNO) — Feeless', walletType: 'NANO', fallbackFee: 0 },
     { value: 'usdt', label: 'Tether (USDT)', walletType: 'USDT', fallbackFee: 3.00 },
     { value: 'usdt_eth', label: 'USDT (Ethereum)', walletType: 'USDT_ETH', fallbackFee: 3.00 },
     { value: 'usdt_pol', label: 'USDT (Polygon) — Low Fees', walletType: 'USDT_POL', fallbackFee: 0.01 },
@@ -337,7 +339,7 @@ export default function CreatePaymentPage() {
   const allCurrencies = baseCurrencies.map(currency => {
     // Get fee from API (use lowercase key) or fallback
     const fee = networkFees[currency.value] ?? currency.fallbackFee;
-    const networkFee = fee < 0.01 ? `~$${fee.toFixed(4)}` : fee < 1 ? `~$${fee.toFixed(2)}` : `~$${fee.toFixed(2)}`;
+    const networkFee = fee === 0 ? 'Free' : fee < 0.01 ? `~$${fee.toFixed(4)}` : fee < 1 ? `~$${fee.toFixed(2)}` : `~$${fee.toFixed(2)}`;
     return {
       ...currency,
       networkFee,

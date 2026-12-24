@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { authFetch } from '@/lib/auth/client';
 
 const periods = ['hourly', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'total'] as const;
-const networks = [['solana', 'Solana'], ['bitcoin', 'Bitcoin'], ['ethereum', 'Ethereum / EVM'], ['polygon', 'Polygon'], ['base', 'Base'], ['bnb', 'BNB Chain'], ['xrp', 'XRP'], ['cardano', 'Cardano'], ['dogecoin', 'Dogecoin'], ['other', 'Other network']] as const;
+const networks = [['solana', 'Solana'], ['bitcoin', 'Bitcoin'], ['ethereum', 'Ethereum / EVM'], ['polygon', 'Polygon'], ['base', 'Base'], ['bnb', 'BNB Chain'], ['xrp', 'XRP'], ['nano', 'Nano (XNO)'], ['cardano', 'Cardano'], ['dogecoin', 'Dogecoin'], ['other', 'Other network']] as const;
 type Challenge = { address: string; nonce: string; message: string; expiresAt: string; kind: 'evm' | 'solana' };
 type BrowserWallets = {
   ethereum?: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
