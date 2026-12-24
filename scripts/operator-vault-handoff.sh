@@ -20,7 +20,7 @@
 #
 # The data key only ever crosses stdin/stdout pipes (never argv, so not in ps).
 set -euo pipefail
-op=${1:?usage: operator-vault-handoff.sh export|import|rotate-gas-relayer <container>}
+op=${1:?usage: operator-vault-handoff.sh export|import|rotate-gas-relayer|rotate-generation|add-system-mnemonic|export-system-keys <container> [arg]}
 cid=${2:?container id or name}
 sock=${OPERATOR_HANDOFF_SOCKET:-/run/coinpay-operator/handoff.sock}
 
@@ -53,6 +53,13 @@ case "$op" in
   rotate-gas-relayer)
     force=false; [ "${3:-}" = "--force" ] && force=true
     out=$(printf '{"op":"rotate-gas-relayer","force":%s}' "$force" | docker exec -i "$cid" node -e "$client" "$sock")
+    printf '%s\n' "${out:-no reply}"
+    case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
+    ;;
+  add-system-mnemonic)
+    name=${3:?SYSTEM_MNEMONIC_<CHAIN> name}
+    [[ $name =~ ^SYSTEM_MNEMONIC_[A-Z0-9_]+$ ]] || { echo "name must be SYSTEM_MNEMONIC_<CHAIN>" >&2; exit 2; }
+    out=$(printf '{"op":"add-system-mnemonic","name":"%s"}' "$name" | docker exec -i "$cid" node -e "$client" "$sock")
     printf '%s\n' "${out:-no reply}"
     case "$out" in *'"ok":true'*) exit 0 ;; *) exit 1 ;; esac
     ;;

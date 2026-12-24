@@ -216,6 +216,29 @@ export async function rotateGasRelayerMnemonic(generate: () => string, force = f
   return { names, replaced };
 }
 
+/**
+ * Add the payment seed for a chain that has none yet (a newly supported
+ * coin), while unlocked. The seed is generated in this process and only ever
+ * stored sealed; it never crosses argv, env or the network in the clear.
+ * Refuses to replace an existing name: that would orphan every deposit
+ * address already derived from it (rotate a whole generation instead), and
+ * refuses the float keys, which have their own rotation ops.
+ */
+export async function addSystemMnemonic(name: string, generate: () => string): Promise<{ names: string[] }> {
+  const s = st();
+  if (s.sealed !== true || !isOperatorUnlocked() || !s.mnemonics) throw new OperatorKeysLockedError();
+  if (!MNEMONIC_VAR.test(name)) throw new Error(`Not a SYSTEM_MNEMONIC_* name: ${name}`);
+  if (FLOAT_KEY_VARS.has(name)) throw new Error(`${name} is a float key; use its own rotation op`);
+  if (s.mnemonics.has(name)) throw new Error(`${name} already set; refusing to replace a payment seed`);
+  const fresh = generate();
+  const bundle: Record<string, string> = Object.fromEntries(s.mnemonics);
+  bundle[name] = fresh;
+  const names = await storeBundle(bundle, getSystemKeyGeneration());
+  s.mnemonics.set(name, fresh);
+  console.log(`[operator-keys] added ${name} (${names.length} mnemonics sealed)`);
+  return { names };
+}
+
 /** The TRON gas relayer's own mnemonic (else it derives from the TRON/ETH payment seed, account 1). */
 export const GAS_RELAYER_TRON_VAR = 'SYSTEM_MNEMONIC_GAS_RELAYER_TRON';
 /** The Solana fee payer's own mnemonic (else it derives from the SOL payment seed, m/44'/501'/0'/1'). */
