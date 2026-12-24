@@ -302,6 +302,21 @@ async function estimateSOLFees(
   };
 }
 
+/**
+ * Nano is feeless: a block carries proof-of-work (computed server-side by the
+ * node / work server), not a fee. Priority does not change anything.
+ */
+function estimateNANOFees(): FeeEstimateResult {
+  const mk = (priority: 'low' | 'medium' | 'high'): FeeEstimate => ({
+    chain: 'NANO',
+    fee: '0',
+    feeCurrency: 'XNO',
+    priority,
+    estimatedSeconds: 1,
+  });
+  return { low: mk('low'), medium: mk('medium'), high: mk('high') };
+}
+
 // ──────────────────────────────────────────────
 // Unified Fee Estimation
 // ──────────────────────────────────────────────
@@ -345,6 +360,9 @@ export async function estimateFees(chain: WalletChain): Promise<FeeEstimateResul
     case 'USDT_SOL':
     case 'USDC_SOL':
       result = await estimateSOLFees(chain, rpc.SOL);
+      break;
+    case 'NANO':
+      result = estimateNANOFees();
       break;
     default:
       throw new Error(`Unsupported chain: ${chain}`);

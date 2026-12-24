@@ -84,7 +84,7 @@ export class Wallet {
     const client = new WalletAPIClient(options);
     const chains: WalletChain[] = options.chains || [
       'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-      'DOGE', 'XRP', 'ADA', 'BNB',
+      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
       'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
       'USDT_ETH', 'USDT_POL', 'USDT_SOL',
     ];
@@ -169,7 +169,7 @@ export class Wallet {
     // Default to all derivable chains
     const chains: WalletChain[] = options.chains || [
       'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-      'DOGE', 'XRP', 'ADA', 'BNB',
+      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
       'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
       'USDT_ETH', 'USDT_POL', 'USDT_SOL',
     ];
@@ -428,7 +428,7 @@ export class Wallet {
         // Fallback to hardcoded list if API fails
         supportedChains = [
           'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-          'DOGE', 'XRP', 'ADA', 'BNB',
+          'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
           'USDC_ETH', 'USDC_POL', 'USDC_SOL',
           'USDT_ETH', 'USDT_POL', 'USDT_SOL',
         ];
@@ -649,7 +649,7 @@ export class Wallet {
     // inspected. A hostile or compromised server could return an unsigned_tx
     // paying its own address while echoing the requested recipient in the JSON
     // beside it, and this signed whatever arrived.
-    if (!preparedTxPaysRecipient(prepared.unsignedTx, options.toAddress)) {
+    if (!preparedTxPaysRecipient(prepared.unsignedTx, options.toAddress, options.amount, options.fromAddress)) {
       throw new WalletSDKError(
         'PREPARED_TX_MISMATCH',
         `The prepared transaction does not pay ${options.toAddress} — refusing to sign it.`,
@@ -661,6 +661,7 @@ export class Wallet {
     const signed = await signTransaction({
       unsigned_tx: prepared.unsignedTx,
       privateKey,
+      expected: { to_address: options.toAddress, amount: options.amount },
     });
     console.log('[WalletSDK.send] Signed, broadcasting...');
 
@@ -671,6 +672,44 @@ export class Wallet {
     );
     console.log('[WalletSDK.send] Broadcast result:', result);
 
+    return {
+      txHash: result.txHash,
+      chain: result.chain,
+      status: result.status,
+      explorerUrl: result.explorerUrl,
+    };
+  }
+
+  /**
+   * NANO: pocket receivable (incoming, not yet received) funds into the
+   * address's balance. Sending does this automatically; this backs the
+   * "Receive pending" button. Returns null when there is nothing to receive.
+   */
+  async receiveNanoPending(fromAddress: string, privateKeyHex?: string): Promise<SendResult | null> {
+    const privateKey = privateKeyHex || this._privateKeys.get(fromAddress);
+    if (!privateKey) {
+      throw new WalletSDKError('NO_PRIVATE_KEY', `No private key available for address ${fromAddress}.`, 400);
+    }
+    let data: any;
+    try {
+      data = await this.client.request<any>({
+        method: 'POST',
+        path: `/api/web-wallet/${this._walletId}/prepare-tx`,
+        body: { from_address: fromAddress, chain: 'NANO', receive_only: true },
+        authenticated: true,
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'NOTHING_TO_RECEIVE') return null;
+      throw err;
+    }
+    // signTransaction re-verifies the whole chain locally (hashes, account,
+    // links, balances) and refuses a chain containing a send.
+    const signed = await signTransaction({
+      unsigned_tx: data.unsigned_tx,
+      privateKey,
+      expected: { receive_only: true },
+    });
+    const result = await this.broadcast(data.tx_id, signed.signed_tx, 'NANO');
     return {
       txHash: result.txHash,
       chain: result.chain,

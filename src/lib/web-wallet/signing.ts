@@ -8,6 +8,8 @@
  *   - EVM (ETH, POL, USDC_ETH, USDC_POL): RLP-encoded EIP-1559 transactions
  *   - BTC/BCH: P2PKH transaction signing
  *   - SOL: Ed25519 transaction signing
+ *   - NANO: Ed25519-blake2b signatures over a server-built block chain, after
+ *     recomputing and checking every block locally (see ./nano.ts)
  *
  * After signing, private key material is zeroed from memory.
  */
@@ -20,6 +22,8 @@ import type {
   BTCUnsignedTx,
   SOLUnsignedTx,
 } from './prepare-tx';
+import { verifyNanoChain, signNanoChain, parseXno, type NanoUnsignedTx } from './nano';
+import { nanoAddressFromPrivateKey, signNanoBlockHash } from '@/lib/nano';
 
 // ──────────────────────────────────────────────
 // Types
@@ -30,13 +34,19 @@ export interface SignTransactionInput {
   unsigned_tx: UnsignedTransactionData;
   /** Private key in hex format */
   privateKey: string;
+  /**
+   * What the caller intends to send. NANO requires it for a chain that ends in
+   * a send (the recipient and amount are checked against the send block before
+   * signing); omit it only for a receive-only chain. Ignored by other chains.
+   */
+  expected?: { to_address: string; amount: string } | { receive_only: true };
 }
 
 export interface SignTransactionResult {
-  /** Signed transaction hex (EVM/BTC) or base64 (SOL) */
+  /** Signed transaction hex (EVM/BTC), base64 (SOL) or JSON (NANO) */
   signed_tx: string;
   /** Format of the signed output */
-  format: 'hex' | 'base64';
+  format: 'hex' | 'base64' | 'json';
 }
 
 // ──────────────────────────────────────────────
@@ -80,12 +90,60 @@ export async function signTransaction(
         return signBTCTransaction(unsigned_tx, keyBytes);
       case 'sol':
         return await signSOLTransaction(unsigned_tx, keyBytes);
+      case 'nano':
+        return signNanoTransaction(unsigned_tx, keyBytes, input.expected);
       default:
         throw new Error(`Unsupported transaction type: ${(unsigned_tx as any).type}`);
     }
   } finally {
     // Always clear private key material
     clearBuffer(keyBytes);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Nano
+// ──────────────────────────────────────────────
+
+/**
+ * Sign a server-prepared Nano chain. Refuses unless every block hashes to what
+ * the server claimed, belongs to this key's account, chains correctly from the
+ * authenticated frontier, moves balance by exactly the stated amounts, and
+ * (for a send) pays the intended recipient the intended amount.
+ */
+function signNanoTransaction(
+  tx: NanoUnsignedTx,
+  privateKey: Buffer,
+  expected: SignTransactionInput['expected']
+): SignTransactionResult {
+  const key = new Uint8Array(privateKey);
+  try {
+    if (key.length !== 32) throw new Error('Nano private key must be 32 bytes');
+    const account = nanoAddressFromPrivateKey(key);
+    const hasSend = tx.blocks?.some((b) => b.subtype === 'send');
+
+    let send: { destination: string; amountRaw: bigint } | undefined;
+    if (expected && 'to_address' in expected) {
+      const amountRaw = parseXno(expected.amount);
+      if (amountRaw === null) throw new Error('Invalid intended Nano amount');
+      send = { destination: expected.to_address, amountRaw };
+    } else if (hasSend && expected && 'receive_only' in expected) {
+      throw new Error('Refusing to sign Nano transaction: receive-only chain contains a send');
+    } else if (hasSend) {
+      throw new Error('Refusing to sign a Nano send without the intended recipient and amount');
+    }
+
+    const verdict = verifyNanoChain(tx, {
+      account,
+      send,
+      receiveOnly: !!expected && 'receive_only' in expected,
+    });
+    if (!verdict.ok) throw new Error(`Refusing to sign Nano transaction: ${verdict.reason}`);
+
+    const signed = signNanoChain(tx, (hash) => signNanoBlockHash(hash, key));
+    return { signed_tx: JSON.stringify(signed), format: 'json' };
+  } finally {
+    clearMemory(key);
   }
 }
 

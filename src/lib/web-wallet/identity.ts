@@ -6,18 +6,19 @@
  */
 
 import { secp256k1 } from '@noble/curves/secp256k1';
+import { isValidNanoAddress, normalizeNanoAddress } from '@/lib/x402/nano';
 
 /** Supported chains for web wallet */
 export type WalletChain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'LN'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'LN' | 'NANO'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE'
   | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL';
 
 /** All valid chain values */
 export const VALID_CHAINS: WalletChain[] = [
   'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-  'DOGE', 'XRP', 'ADA', 'BNB', 'LN',
+  'DOGE', 'XRP', 'ADA', 'BNB', 'LN', 'NANO',
   'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
   'USDT_ETH', 'USDT_POL', 'USDT_SOL',
 ];
@@ -34,6 +35,7 @@ export const DERIVATION_PATHS: Record<string, string> = {
   ADA: "m/1852'/1815'/0'/0'",
   BNB: "m/44'/60'/0'/0",
   LN: "m/535'/0'",
+  NANO: "m/44'/165'",
   USDC_ETH: "m/44'/60'/0'/0",
   USDC_POL: "m/44'/60'/0'/0",
   USDC_SOL: "m/44'/501'",
@@ -126,6 +128,9 @@ export function validateAddress(address: string, chain: WalletChain): boolean {
     case 'LN':
       // Lightning wallet identity is a compressed secp256k1 node pubkey
       return validateSecp256k1PublicKey(address);
+    case 'NANO':
+      // nano_ (or legacy xrb_) + 52-char key + 8-char blake2b checksum
+      return isValidNanoAddress(normalizeNanoAddress(address));
     default:
       return false;
   }
@@ -153,6 +158,11 @@ export function validateDerivationPath(path: string, chain: WalletChain): boolea
   if (chain === 'LN') {
     // Lightning: m/535'/index' (all hardened)
     return /^m\/535'\/\d+'$/.test(path);
+  }
+
+  if (chain === 'NANO') {
+    // Nano (SLIP-10 ed25519, all hardened): m/44'/165'/index'
+    return /^m\/44'\/165'\/\d+'$/.test(path);
   }
 
   // BTC/BCH/ETH/POL: m/44'/coinType'/0'/0/n
@@ -198,6 +208,8 @@ export function buildDerivationPath(chain: WalletChain, index: number): string {
       return `m/1852'/1815'/0'/0'/${index}'`;
     case 'LN':
       return `m/535'/${index}'`;
+    case 'NANO':
+      return `m/44'/165'/${index}'`;
     default:
       throw new Error(`Unsupported chain: ${chain}`);
   }

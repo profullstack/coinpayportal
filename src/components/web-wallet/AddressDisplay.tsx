@@ -58,11 +58,12 @@ const CHAIN_COLORS: Record<string, string> = {
   XRP: 'bg-teal-500/20 text-teal-400',
   ADA: 'bg-blue-600/20 text-blue-400',
   LN: 'bg-yellow-500/20 text-yellow-400',
+  NANO: 'bg-sky-500/20 text-sky-400',
 };
 
 export function ChainBadge({ chain }: { chain: string }) {
   const color = CHAIN_COLORS[chain] || 'bg-gray-500/20 text-gray-400';
-  const label = chain === 'LN' ? '⚡ LN' : chain.replace('_', ' ');
+  const label = chain === 'LN' ? '⚡ LN' : chain === 'NANO' ? 'XNO' : chain.replace('_', ' ');
 
   return (
     <span
