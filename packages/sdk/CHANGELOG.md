@@ -5,6 +5,15 @@ All notable changes to `@profullstack/coinpay` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0]
+
+### Added
+
+- Nano (XNO): `Blockchain.NANO` and `WalletChain.NANO`. Wallet addresses derive locally over SLIP-10 ed25519 `m/44'/165'/i'` with Ed25519-blake2b keys (`deriveAddress(seed, 'NANO')`, `coinpay wallet addresses --chains NANO`). NANO is not in `DEFAULT_CHAINS`; pass it in `chains` to register a Nano address.
+- `@profullstack/coinpay/nano`: address encode/decode with checksum, key derivation, state-block hashing, block signing and verification, XNO/raw conversion (30 decimals). Reproduces the nanocurrency-web 1.4.3 vectors.
+- `WalletClient.signNanoBlocks({ prepared, to, amountRaw })` / `signNanoPreparedBlocks()`: signs the blocks a server's prepare-tx returns (`{ type: 'nano', blocks: [{ subtype, block, hash }] }`) only after recomputing every hash locally, checking each block belongs to this wallet and that the blocks chain, and (optionally) that the send pays the expected destination and amount.
+- CLI: NANO in the interactive `payment create` blockchain choices.
+
 ## [0.34.0]
 
 ### Changed

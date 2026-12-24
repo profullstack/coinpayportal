@@ -171,6 +171,7 @@ async function verifyNanoPayment(payment: any, expected: { payTo?: unknown; amou
     blockHash: payment.payload.blockHash,
     payTo: expected.payTo,
     amountRaw: expected.amount,
+    maxAgeSeconds: Number(process.env.X402_NANO_MAX_BLOCK_AGE_SECONDS) || 900,
   });
   if (!result.valid) return { valid: false, error: result.error };
   return { valid: true };

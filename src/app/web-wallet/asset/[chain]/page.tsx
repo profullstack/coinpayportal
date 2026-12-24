@@ -39,6 +39,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDC_SOL: 'https://explorer.solana.com/tx/',
   XRP: 'https://xrpscan.com/tx/',
   ADA: 'https://cardanoscan.io/transaction/',
+  NANO: 'https://blocklattice.io/block/',
 };
 
 // ── Constants ──
@@ -57,6 +58,7 @@ const CHAIN_NAMES: Record<string, string> = {
   USDC_SOL: 'USDC (Solana)',
   XRP: 'XRP',
   ADA: 'Cardano',
+  NANO: 'Nano',
 };
 
 const CHAIN_SYMBOLS: Record<string, string> = {
@@ -73,6 +75,7 @@ const CHAIN_SYMBOLS: Record<string, string> = {
   USDC_SOL: 'USDC',
   XRP: 'XRP',
   ADA: 'ADA',
+  NANO: 'XNO',
 };
 
 const CHAIN_WARNINGS: Record<string, string> = {
@@ -89,6 +92,7 @@ const CHAIN_WARNINGS: Record<string, string> = {
   USDC_SOL: 'Only send USDC on Solana to this address. USDC on other networks is not compatible.',
   XRP: 'Only send XRP to this address. Sending other assets will result in permanent loss.',
   ADA: 'Only send ADA to this address. Sending other assets will result in permanent loss.',
+  NANO: 'Only send Nano (XNO) to this address. Incoming XNO shows as pending until it is received; sending receives it automatically.',
 };
 
 type Tab = 'send' | 'receive' | 'history';
@@ -648,6 +652,8 @@ function AssetDetailView({ chain }: { chain: WalletChain }) {
           ))}
         </div>
 
+        {chain === 'NANO' && <NanoReceivePending onReceived={fetchBalance} />}
+
         {/* Tab content */}
         {activeTab === 'send' && (
           <SendTab chain={chain} onSuccess={fetchBalance} onSwitchToReceive={() => setActiveTab('receive')} />
@@ -660,6 +666,63 @@ function AssetDetailView({ chain }: { chain: WalletChain }) {
         )}
       </div>
     </>
+  );
+}
+
+// ── Nano: receive pending ──
+
+/**
+ * Nano funds sent to an address stay "receivable" until the address publishes
+ * a receive block. Sending pockets them automatically; this lets the user do
+ * it without sending. Moves nothing out of the wallet, so no password step.
+ */
+function NanoReceivePending({ onReceived }: { onReceived: () => void }) {
+  const { wallet } = useWebWallet();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const receiveAll = async () => {
+    if (!wallet) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const addrs = await wallet.getAddresses({ chain: 'NANO' });
+      let received = 0;
+      for (const a of addrs) {
+        const r = await wallet.receiveNanoPending(a.address);
+        if (r) received++;
+      }
+      setMessage(
+        received > 0
+          ? { type: 'success', text: `Received pending XNO on ${received} address${received === 1 ? '' : 'es'}.` }
+          : { type: 'success', text: 'Nothing pending to receive.' }
+      );
+      if (received > 0) onReceived();
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Receive failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-gray-400">
+          Incoming XNO is pending until received. Sending receives it automatically.
+        </p>
+        <button
+          onClick={receiveAll}
+          disabled={busy || !wallet}
+          className="shrink-0 rounded-lg bg-purple-600 px-3 py-2 text-xs font-medium text-white hover:bg-purple-500 disabled:opacity-50 transition-colors"
+        >
+          {busy ? 'Receiving…' : 'Receive pending'}
+        </button>
+      </div>
+      {message && (
+        <p className={`text-xs ${message.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>{message.text}</p>
+      )}
+    </div>
   );
 }
 

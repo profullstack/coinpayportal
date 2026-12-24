@@ -33,7 +33,7 @@ The SDK has zero dependencies — it uses the native `fetch` API (Node 18+ / mod
 import { CoinPayClient, Blockchain } from '@profullstack/coinpay';
 
 const client = new CoinPayClient({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
   // baseUrl: 'https://coinpayportal.com/api',  // default
   // timeout: 30000,                              // default: 30s
 });
@@ -148,6 +148,32 @@ Blockchain.USDC_ETH  // USDC on Ethereum
 Blockchain.USDC_POL  // USDC on Polygon
 Blockchain.USDC_BASE // USDC on Base
 Blockchain.USDC_SOL  // USDC on Solana
+Blockchain.NANO      // Nano (XNO)
+```
+
+> **Nano (`NANO`, ticker XNO).** Payments arrive as *receivable* sends; CoinPay
+> publishes the receive block for you, so funds are pocketed automatically and
+> you never have to "accept" a payment. Nano has zero network fees. Amounts have
+> 30 decimals (1 XNO = 10^30 raw); wherever the API carries raw units (x402
+> proofs, prepared blocks, node data) they are integer strings, never floats.
+> Addresses look like `nano_1…` and are derived on the client over SLIP-10
+> ed25519 `m/44'/165'/i'` with Ed25519-blake2b keys.
+
+Nano wallet helpers live in `@profullstack/coinpay/nano`. `NANO` is not in the
+wallet's `DEFAULT_CHAINS`; pass it explicitly to register a Nano address:
+
+```javascript
+import { WalletClient } from '@profullstack/coinpay';
+import { xnoToRaw } from '@profullstack/coinpay/nano';
+
+const wallet = await WalletClient.fromSeed(mnemonic, {
+  chains: ['BTC', 'ETH', 'SOL', 'POL', 'BCH', 'NANO'],
+});
+
+// Sign blocks a server prepared for a send. Every hash is recomputed locally
+// and the call refuses blocks for another account, broken chains, or a send
+// that does not pay `to` exactly `amountRaw`.
+const signed = wallet.signNanoBlocks({ prepared, to: 'nano_3...', amountRaw: xnoToRaw('1.5') });
 ```
 
 ---
@@ -315,7 +341,7 @@ const app = express();
 
 // Initialize x402 with your wallet addresses
 const x402 = createX402Middleware({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
   payTo: {
     ethereum: '0xYourEthAddress',
     base: '0xYourBaseAddress',

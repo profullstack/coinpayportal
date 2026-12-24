@@ -17,6 +17,17 @@ import ECPairFactory from 'ecpair';
 import { getCardanoSerializationLib, getXrpl } from '@/lib/server/optional-deps';
 import { SOLANA_MAX_TX_VERSION } from './solana-rpc';
 import {
+  createNanoRpc,
+  getNanoAccountState,
+  hexToBytes as nanoHexToBytes,
+  nanoAddressFromPrivateKey,
+  normalizeNanoAddress,
+  normalizeNanoBlockHash,
+  rawToXno,
+  sendNano,
+  xnoToRaw,
+} from '@/lib/nano';
+import {
   getSoChainBalance,
   getSoChainTransaction,
   getSoChainTransactionStatus,
@@ -32,7 +43,7 @@ const ECPair = ECPairFactory(ecc);
  */
 export type BlockchainType =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
@@ -2267,6 +2278,102 @@ export class TronUsdtProvider implements BlockchainProvider {
 }
 
 /**
+ * Convert a decimal XNO amount string to raw (10^30) without float math.
+ * Accepts scientific notation (what `String(number)` yields for tiny values)
+ * and truncates digits beyond the 30th decimal rather than rejecting them.
+ */
+export function nanoAmountToRaw(amount: string): bigint {
+  const s = String(amount).trim();
+  // Exponent form is expanded from its digits, not through toFixed, which
+  // would surface the binary float's noise (1e-7 -> 0.0000000999999...).
+  const e = s.match(/^(\d+)(?:\.(\d+))?e([+-]?\d+)$/i);
+  if (e) {
+    const frac = e[2] ?? '';
+    const digits = BigInt(e[1] + frac);
+    const shift = 30 + Number(e[3]) - frac.length;
+    return shift >= 0 ? digits * 10n ** BigInt(shift) : digits / 10n ** BigInt(-shift);
+  }
+  const m = s.match(/^(\d+)(?:\.(\d+))?$/);
+  if (!m) throw new Error(`Invalid XNO amount: ${amount}`);
+  const frac = (m[2] ?? '').slice(0, 30);
+  return xnoToRaw(frac ? `${m[1]}.${frac}` : m[1]);
+}
+
+/**
+ * Nano (XNO). Account-based and feeless; amounts are raw (10^30 per XNO) and
+ * only ever handled as BigInt. A payment to an address sits "receivable" until
+ * that account publishes a receive block, so the balance this reports is
+ * confirmed balance + confirmed receivable.
+ */
+export class NanoProvider implements BlockchainProvider {
+  chain: BlockchainType = 'NANO';
+  rpcUrl: string;
+
+  constructor(rpcUrl: string) {
+    this.rpcUrl = rpcUrl;
+  }
+
+  private rpc() {
+    return createNanoRpc(this.rpcUrl || null);
+  }
+
+  /** Balance + confirmed receivable, as a decimal XNO string (exact). */
+  async getBalance(address: string): Promise<string> {
+    const state = await getNanoAccountState(address, this.rpc());
+    return rawToXno(state.balanceRaw + state.receivableRaw);
+  }
+
+  async getTransaction(txHash: string): Promise<TransactionDetails> {
+    const hash = normalizeNanoBlockHash(txHash);
+    if (!hash) throw new Error(`Invalid Nano block hash: ${txHash}`);
+    const info = await this.rpc()({ action: 'block_info', json_block: 'true', hash });
+    if (!info || info.error) {
+      throw new Error(`Failed to fetch Nano block: ${info?.error ?? 'no response'}`);
+    }
+    const confirmed = info.confirmed === true || info.confirmed === 'true';
+    const subtype = String(info.subtype ?? '');
+    const blockAccount = String(info.block_account ?? info.contents?.account ?? '');
+    // For a send, the counterparty in `contents.link_as_account` is the
+    // destination; for a receive, it is the account that sent.
+    const counterparty = String(info.contents?.link_as_account ?? '');
+    const isSend = subtype === 'send';
+    return {
+      hash,
+      from: isSend ? blockAccount : counterparty,
+      to: isSend ? counterparty : blockAccount,
+      value: info.amount ? rawToXno(String(info.amount)) : '0',
+      confirmations: confirmed ? 1 : 0,
+      blockNumber: info.height ? Number(info.height) : undefined,
+      timestamp: info.local_timestamp ? Number(info.local_timestamp) : undefined,
+      status: confirmed ? 'confirmed' : 'pending',
+    };
+  }
+
+  /**
+   * Send `amount` XNO. Pockets receivables first (sendNano does). Sends from
+   * one account chain on its frontier, so callers must await each send before
+   * starting the next from the same address.
+   */
+  async sendTransaction(from: string, to: string, amount: string, privateKey: string): Promise<string> {
+    const keyHex = privateKey.startsWith('0x') ? privateKey.slice(2) : privateKey;
+    const key = nanoHexToBytes(keyHex);
+    if (key.length !== 32) throw new Error('Nano private key must be 32 bytes');
+    const owner = nanoAddressFromPrivateKey(key);
+    if (from && normalizeNanoAddress(from) !== owner) {
+      throw new Error('Nano private key does not match the sending address');
+    }
+    const amountRaw = nanoAmountToRaw(amount);
+    if (amountRaw <= 0n) throw new Error('Nano send amount must be positive');
+    return sendNano(key, to, amountRaw, { rpc: this.rpc() });
+  }
+
+  /** A cemented (confirmed) block is final on Nano. */
+  getRequiredConfirmations(): number {
+    return 1;
+  }
+}
+
+/**
  * Factory function to get the appropriate provider for a blockchain
  */
 export function getProvider(
@@ -2303,6 +2410,8 @@ export function getProvider(
       return new AdaProvider(rpcUrl);
     case 'USDT_TRON':
       return new TronUsdtProvider(rpcUrl);
+    case 'NANO':
+      return new NanoProvider(rpcUrl);
     default:
       throw new Error(`Unsupported blockchain: ${chain}`);
   }
@@ -2332,6 +2441,7 @@ export function getRpcUrl(chain: BlockchainType): string {
     USDC_POL: process.env.POLYGON_RPC_URL || 'https://polygon-bor-rpc.publicnode.com',
     USDC_SOL: process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
     USDC_BASE: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+    NANO: process.env.NANO_RPC_URL || 'https://rpc.nano.to',
   };
 
   return urls[chain];

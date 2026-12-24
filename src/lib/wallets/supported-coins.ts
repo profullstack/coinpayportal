@@ -23,6 +23,7 @@ export const CRYPTO_NAMES: Record<string, string> = {
   XRP: 'XRP',
   ADA: 'Cardano',
   DOGE: 'Dogecoin',
+  NANO: 'Nano (XNO)',
 };
 
 const TOKEN_CHAIN_NAMES: Record<string, string> = {

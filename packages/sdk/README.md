@@ -96,7 +96,7 @@ pnpm add -g @profullstack/coinpay
 import { CoinPayClient, Blockchain } from '@profullstack/coinpay';
 
 const client = new CoinPayClient({
-  apiKey: 'cp_live_your_api_key_here',
+  apiKey: process.env.COINPAY_API_KEY,
 });
 
 const { payment } = await client.createPayment({
@@ -143,6 +143,7 @@ app.post('/webhook', createWebhookHandler({
 | USDC (Ethereum) | `USDC_ETH` | Stablecoin |
 | USDC (Polygon) | `USDC_POL` | Stablecoin |
 | USDC (Solana) | `USDC_SOL` | Stablecoin |
+| Nano (XNO) | `NANO` | Native (feeless, 30 decimals; received sends are pocketed automatically) |
 
 Use the `Blockchain` constant to avoid typos:
 
@@ -510,6 +511,7 @@ import {
 | `USDC_ETH` | `'USDC_ETH'` | USDC on Ethereum |
 | `USDC_POL` | `'USDC_POL'` | USDC on Polygon |
 | `USDC_SOL` | `'USDC_SOL'` | USDC on Solana |
+| `NANO` | `'NANO'` | Nano (XNO) |
 
 > `Cryptocurrency` is exported as a **deprecated** alias for `Blockchain`.
 

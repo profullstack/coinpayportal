@@ -16,6 +16,14 @@ import { evmRpcCall } from './evm-rpc';
 import { fetchBalance } from './balance';
 import { checkSpendable } from './spendable';
 import { splTransferInstructions } from './spl';
+import {
+  prepareNanoUnsignedTx,
+  parseXno,
+  NanoPrepareError,
+  type NanoUnsignedTx,
+  type PrepareNanoDeps,
+} from './nano';
+import { rawToXno } from '@/lib/nano';
 
 /** Truncate an address for safe logging */
 function truncAddr(addr: string): string {
@@ -33,6 +41,11 @@ export interface PrepareTransactionInput {
   chain: string;
   amount: string;
   priority?: 'low' | 'medium' | 'high';
+  /**
+   * NANO only: build a chain that just pockets receivable funds (no send).
+   * `to_address` and `amount` are ignored.
+   */
+  receive_only?: boolean;
 }
 
 export interface PreparedTransaction {
@@ -54,7 +67,10 @@ export interface PreparedTransaction {
 export type UnsignedTransactionData =
   | EVMUnsignedTx
   | BTCUnsignedTx
-  | SOLUnsignedTx;
+  | SOLUnsignedTx
+  | NanoUnsignedTx;
+
+export type { NanoUnsignedTx } from './nano';
 
 export interface EVMUnsignedTx {
   type: 'evm';
@@ -568,6 +584,10 @@ export async function prepareTransaction(
   }
   const chain = input.chain as WalletChain;
 
+  if (chain === 'NANO') {
+    return prepareNanoTransaction(supabase, walletId, input);
+  }
+
   // Validate addresses
   if (!validateAddress(input.to_address, chain)) {
     return { success: false, error: 'Invalid recipient address', code: 'INVALID_ADDRESS' };
@@ -698,6 +718,138 @@ export async function prepareTransaction(
       from_address: input.from_address,
       to_address: input.to_address,
       amount: input.amount,
+      fee,
+      expires_at: expiresAt,
+      unsigned_tx: unsignedTx,
+    },
+  };
+}
+
+// ──────────────────────────────────────────────
+// Nano
+// ──────────────────────────────────────────────
+
+/** Test hook: inject the Nano RPC / work source. Production leaves it unset. */
+let nanoDeps: PrepareNanoDeps = {};
+export function __setNanoPrepareDeps(deps: PrepareNanoDeps): void {
+  nanoDeps = deps;
+}
+
+/**
+ * NANO: build the receive(s)+send chain (or a receive-only chain) described in
+ * ./nano.ts, store it like any other prepared tx, and return it. Feeless.
+ */
+async function prepareNanoTransaction(
+  supabase: SupabaseClient,
+  walletId: string,
+  input: PrepareTransactionInput
+): Promise<{ success: true; data: PreparedTransaction } | { success: false; error: string; code?: string }> {
+  const chain: WalletChain = 'NANO';
+  const receiveOnly = input.receive_only === true;
+
+  let amountRaw: bigint | null = null;
+  if (!receiveOnly) {
+    if (!validateAddress(input.to_address, chain)) {
+      return { success: false, error: 'Invalid recipient address', code: 'INVALID_ADDRESS' };
+    }
+    amountRaw = parseXno(input.amount);
+    if (amountRaw === null || amountRaw <= 0n) {
+      return { success: false, error: 'Invalid amount', code: 'INVALID_AMOUNT' };
+    }
+  }
+
+  const { data: addrRecord, error: addrError } = await supabase
+    .from('wallet_addresses')
+    .select('id, address, chain, cached_balance')
+    .eq('wallet_id', walletId)
+    .eq('address', input.from_address)
+    .eq('chain', chain)
+    .eq('is_active', true)
+    .single();
+
+  if (addrError || !addrRecord) {
+    return { success: false, error: 'From address not found in wallet', code: 'ADDRESS_NOT_FOUND' };
+  }
+
+  const fee: FeeEstimate = {
+    chain,
+    fee: '0',
+    feeCurrency: 'XNO',
+    priority: input.priority || 'medium',
+    estimatedSeconds: 1,
+  };
+
+  let unsignedTx: NanoUnsignedTx;
+  try {
+    unsignedTx = await prepareNanoUnsignedTx(
+      {
+        account: input.from_address,
+        send: receiveOnly ? undefined : { destination: input.to_address, amountRaw: amountRaw! },
+      },
+      nanoDeps
+    );
+  } catch (err: any) {
+    if (err instanceof NanoPrepareError) {
+      return { success: false, error: err.message, code: err.code };
+    }
+    console.error(`[PrepareTx] Failed for NANO: ${err?.message}`);
+    return { success: false, error: err?.message || 'Nano prepare failed', code: 'PREPARE_FAILED' };
+  }
+
+  // Receive-only rows are the vehicle that binds broadcast to this chain.
+  // They record the pocketed total as an incoming transfer to ourselves; the
+  // broadcast step removes the row once the receives are published (the
+  // indexer records each receive, keyed by its source send hash).
+  const receivedRaw = unsignedTx.blocks
+    .filter((b) => b.subtype !== 'send')
+    .reduce((n, b) => n + BigInt(b.amount_raw), 0n);
+  const amountText = receiveOnly ? rawToXno(receivedRaw) : input.amount;
+  const toAddress = receiveOnly ? input.from_address : input.to_address;
+
+  const expiresAt = new Date(Date.now() + TX_EXPIRATION_MS).toISOString();
+  const { data: txRecord, error: insertError } = await supabase
+    .from('wallet_transactions')
+    .insert({
+      wallet_id: walletId,
+      address_id: addrRecord.id,
+      chain,
+      tx_hash: `pending:${crypto.randomUUID()}`,
+      direction: receiveOnly ? 'incoming' : 'outgoing',
+      status: 'pending',
+      amount: parseFloat(amountText),
+      from_address: input.from_address,
+      to_address: toAddress,
+      fee_amount: 0,
+      fee_currency: 'XNO',
+      metadata: {
+        unsigned_tx: unsignedTx,
+        priority: fee.priority,
+        expires_at: expiresAt,
+        nano_receive_only: receiveOnly,
+        nano_amount_raw: receiveOnly ? receivedRaw.toString() : amountRaw!.toString(),
+      },
+    })
+    .select('id')
+    .single();
+
+  if (insertError || !txRecord) {
+    console.error(`[PrepareTx] DB insert failed for wallet ${walletId}:`, insertError?.message);
+    return { success: false, error: 'Failed to store prepared transaction', code: 'DB_ERROR' };
+  }
+
+  console.log(
+    `[PrepareTx] Prepared NANO tx ${txRecord.id}: ${unsignedTx.blocks.length} block(s)` +
+      `${receiveOnly ? ' (receive-only)' : ''}, expires ${expiresAt}`
+  );
+
+  return {
+    success: true,
+    data: {
+      tx_id: txRecord.id,
+      chain,
+      from_address: input.from_address,
+      to_address: toAddress,
+      amount: amountText,
       fee,
       expires_at: expiresAt,
       unsigned_tx: unsignedTx,

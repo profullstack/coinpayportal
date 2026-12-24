@@ -39,6 +39,7 @@ const getExplorerUrl = (blockchain: string, txHash: string): string => {
     USDC_ETH: `https://etherscan.io/tx/${txHash}`,
     USDC_POL: `https://polygonscan.com/tx/${txHash}`,
     USDC_SOL: `https://solscan.io/tx/${txHash}`,
+    NANO: `https://blocklattice.io/block/${txHash}`,
   };
   return explorers[blockchain] || `https://blockchair.com/search?q=${txHash}`;
 };
@@ -57,6 +58,7 @@ const getAddressExplorerUrl = (blockchain: string, address: string): string => {
     USDC_ETH: `https://etherscan.io/address/${address}`,
     USDC_POL: `https://polygonscan.com/address/${address}`,
     USDC_SOL: `https://solscan.io/account/${address}`,
+    NANO: `https://blocklattice.io/account/${address}`,
   };
   return explorers[blockchain] || `https://blockchair.com/search?q=${address}`;
 };

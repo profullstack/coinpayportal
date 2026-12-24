@@ -32,6 +32,10 @@ const KRAKEN_PAIR_MAP: Record<string, string> = {
   'ADA': 'ADAUSD',
   'BNB': 'BNBUSD',
   'TRX': 'TRXUSD',
+  // Nano: Kraken still lists it under the pre-rebrand NANO ticker (XNOUSD is
+  // an unknown pair; verified 2026-12-24).
+  'NANO': 'NANOUSD',
+  'XNO': 'NANOUSD',
 };
 
 /**

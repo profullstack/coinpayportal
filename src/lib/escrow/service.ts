@@ -50,7 +50,7 @@ import type {
 
 const chainSchema = z.enum([
   'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-  'DOGE', 'XRP', 'ADA', 'BNB',
+  'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
   'USDT', 'USDC',
   'USDC_ETH', 'USDC_POL', 'USDC_SOL',
 ]);
@@ -58,7 +58,7 @@ const chainSchema = z.enum([
 const createEscrowSchema = z.object({
   chain: z.enum([
     'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-    'DOGE', 'XRP', 'ADA', 'BNB',
+    'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
     'USDT', 'USDC',
     'USDC_ETH', 'USDC_POL', 'USDC_SOL',
   ], { required_error: 'chain is required', invalid_type_error: 'chain is required' }),

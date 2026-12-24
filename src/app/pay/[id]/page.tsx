@@ -64,6 +64,7 @@ const getExplorerUrl = (blockchain: string, txHash: string): string => {
     USDC_ETH: `https://etherscan.io/tx/${txHash}`,
     USDC_POL: `https://polygonscan.com/tx/${txHash}`,
     USDC_SOL: `https://solscan.io/tx/${txHash}`,
+    NANO: `https://blocklattice.io/block/${txHash}`,
   };
   return explorers[blockchain] || `https://blockchair.com/search?q=${txHash}`;
 };
@@ -83,6 +84,7 @@ const getCurrencyName = (blockchain: string): string => {
     USDC_ETH: 'USDC (Ethereum)',
     USDC_POL: 'USDC (Polygon)',
     USDC_SOL: 'USDC (Solana)',
+    NANO: 'Nano (XNO)',
   };
   return names[blockchain] || blockchain;
 };
@@ -102,6 +104,7 @@ const getCurrencyColor = (blockchain: string): string => {
     USDC_ETH: 'bg-blue-400',
     USDC_POL: 'bg-purple-400',
     USDC_SOL: 'bg-teal-400',
+    NANO: 'bg-[#209CE9]',
   };
   return colors[blockchain] || 'bg-gray-500';
 };

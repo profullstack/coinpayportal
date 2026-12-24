@@ -31,7 +31,7 @@ import { CoinPayClient } from './client.js';
  * @param {string} params.businessId - Business ID from your CoinPay dashboard
  * @param {number} params.amount - Amount in fiat currency (e.g., 100.00)
  * @param {string} [params.currency='USD'] - Fiat currency code (USD, EUR, etc.)
- * @param {string} params.blockchain - Blockchain to use (BTC, ETH, SOL, POL, BCH, USDC_ETH, USDC_POL, USDC_SOL)
+ * @param {string} params.blockchain - Blockchain to use (BTC, ETH, SOL, POL, BCH, USDC_ETH, USDC_POL, USDC_SOL, NANO)
  * @param {string} [params.description] - Payment description shown to customer
  * @param {Object} [params.metadata] - Custom metadata for your records
  * @param {string} [params.successUrl] - Where the pay page sends the customer after the payment confirms ({PAYMENT_ID} is filled in)
@@ -159,6 +159,8 @@ export const Blockchain = {
   USDC_POL: 'USDC_POL',
   /** USDC on Solana */
   USDC_SOL: 'USDC_SOL',
+  /** Nano (XNO): feeless, 30 decimals; payments are pocketed automatically */
+  NANO: 'NANO',
 };
 
 /**

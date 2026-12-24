@@ -49,12 +49,12 @@ export const PLATFORM_ARBITER_DERIVATION_INDEX = 0;
 
 export type SystemBlockchain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC' | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
 
 const ALL_CRYPTOS: SystemBlockchain[] = [
-  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB',
+  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL', 'USDT_TRON',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
 ];
@@ -80,6 +80,9 @@ export function getDerivationFamily(cryptocurrency: SystemBlockchain): string {
     // would share this address space.
     case 'USDT_TRON':
       return 'TRON';
+    // Nano keys live at m/44'/165'/i' (SLIP-10 ed25519, own seed).
+    case 'NANO':
+      return 'NANO';
     default:
       return cryptocurrency;
   }

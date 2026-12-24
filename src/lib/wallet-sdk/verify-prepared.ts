@@ -1,5 +1,6 @@
 import type { UnsignedTransactionData } from '../web-wallet/prepare-tx';
 import { splPaysRecipient } from '../web-wallet/spl';
+import { verifyNanoChain, parseXno } from '../web-wallet/nano';
 
 /**
  * Check that a server-prepared transaction pays who the caller asked it to.
@@ -25,6 +26,14 @@ import { splPaysRecipient } from '../web-wallet/spl';
 export function preparedTxPaysRecipient(
   unsignedTx: UnsignedTransactionData,
   expectedTo: string,
+  /**
+   * Intended amount in display units. Required for NANO, where it is checked
+   * exactly: a Nano send's amount is (previous balance − new balance), so the
+   * recipient alone is not enough to know what will leave the wallet.
+   */
+  expectedAmount?: string,
+  /** The sending address. Required for NANO. */
+  fromAddress?: string,
 ): boolean {
   if (!expectedTo) return false;
   const want = expectedTo.trim().toLowerCase();
@@ -71,6 +80,19 @@ export function preparedTxPaysRecipient(
         }
         return false;
       });
+    }
+
+    case 'nano': {
+      // Receive blocks must only ever increase the balance and the final send
+      // must pay exactly `expectedTo` exactly `expectedAmount`, starting from
+      // the authenticated frontier balance. See verifyNanoChain.
+      if (!expectedAmount || !fromAddress) return false;
+      const amountRaw = parseXno(expectedAmount);
+      if (amountRaw === null) return false;
+      return verifyNanoChain(unsignedTx, {
+        account: fromAddress,
+        send: { destination: expectedTo.trim(), amountRaw },
+      }).ok;
     }
 
     default:

@@ -823,7 +823,7 @@ ${colors.cyan}Commands:${colors.reset}
 
 ${colors.cyan}Wallet Options:${colors.reset}
   --words <12|24>         Number of mnemonic words (default: 12)
-  --chains <BTC,ETH,...>  Chains to derive (default: BTC,ETH,SOL,POL,BCH)
+  --chains <BTC,ETH,...>  Chains to derive (default: BTC,ETH,SOL,POL,BCH; also BNB, NANO, USDC_*, USDT_*)
   --chain <chain>         Single chain for operations
   --to <address>          Recipient address
   --amount <amount>       Amount to send (crypto)
@@ -4841,7 +4841,7 @@ const GUIDED = {
     const currency = (await io.input({ message: 'Currency:', default: 'USD' })).trim() || 'USD';
     const blockchain = await io.select({
       message: 'Blockchain:',
-      choices: ['BTC', 'ETH', 'SOL', 'POL', 'BCH'].map((c) => ({ name: c, value: c })),
+      choices: ['BTC', 'ETH', 'SOL', 'POL', 'BCH', 'NANO'].map((c) => ({ name: c, value: c })),
     });
     const description = (await io.input({ message: 'Description (optional):' })).trim();
     const argv = ['payment', 'create', '--business-id', businessId, '--amount', amount, '--currency', currency, '--blockchain', blockchain];

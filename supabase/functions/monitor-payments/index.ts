@@ -55,6 +55,7 @@ const ASSET_DECIMALS: Record<string, number> = {
   SOL: 9,
   XRP: 6,
   ADA: 6,
+  NANO: 30, // 1 XNO = 10^30 raw
   // Stablecoins — six decimals on every chain we settle them on
   USDT: 6,
   USDT_ETH: 6,

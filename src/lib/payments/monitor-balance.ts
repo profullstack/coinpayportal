@@ -11,6 +11,7 @@ import { fetchWithTimeout } from '@/lib/http/fetch-timeout';
 import { getSoChainBalance, getSoChainTransactions, satoshisToNumber } from '@/lib/blockchain/sochain';
 import { getUsdtTronBalance } from '@/lib/tron/client';
 import { evmRpcCall, type EvmBaseChain } from '@/lib/web-wallet/evm-rpc';
+import { createNanoRpc, getNanoAccountState, rawToXnoNumber } from '@/lib/nano';
 
 // RPC endpoints for different blockchains
 const RPC_ENDPOINTS: Record<string, string> = {
@@ -22,6 +23,7 @@ const RPC_ENDPOINTS: Record<string, string> = {
   BNB: process.env.BNB_RPC_URL || 'https://bsc-dataseed.binance.org',
   XRP: process.env.XRP_RPC_URL || 'https://s1.ripple.com:51234',
   BASE: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
+  NANO: process.env.NANO_RPC_URL || 'https://rpc.nano.to',
 };
 
 const CRYPTO_APIS_KEY = process.env.CRYPTO_APIS_KEY || '';
@@ -626,6 +628,23 @@ async function checkXRPBalance(address: string): Promise<BalanceResult> {
 }
 
 /**
+ * Check balance for a Nano (XNO) address: confirmed balance + confirmed
+ * receivable. An incoming payment is only "receivable" until the account
+ * publishes a receive block, which an unforwarded payment address never has.
+ * Summed in raw (BigInt); converted to an XNO number only for the tolerance
+ * comparison.
+ */
+async function checkNanoBalance(address: string): Promise<BalanceResult> {
+  try {
+    const state = await getNanoAccountState(address, createNanoRpc(RPC_ENDPOINTS.NANO));
+    return { balance: rawToXnoNumber(state.balanceRaw + state.receivableRaw) };
+  } catch (error) {
+    console.error(`[Monitor] Error checking NANO balance for ${address}:`, error);
+    return { balance: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
  * Check balance for a Cardano (ADA) address
  */
 async function checkADABalance(address: string): Promise<BalanceResult> {
@@ -703,6 +722,8 @@ export async function checkBalance(address: string, blockchain: string): Promise
       return checkXRPBalance(address);
     case 'ADA':
       return checkADABalance(address);
+    case 'NANO':
+      return checkNanoBalance(address);
     default:
       console.error(`[Monitor] Unsupported blockchain: ${blockchain}`);
       return { balance: 0, error: `unsupported blockchain: ${blockchain}` };

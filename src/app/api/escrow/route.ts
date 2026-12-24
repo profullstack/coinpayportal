@@ -175,6 +175,7 @@ export async function POST(request: NextRequest) {
         usdc_pol: 'USDC_POL', usdc_sol: 'USDC_SOL', usdc_eth: 'USDC_ETH',
         usdt: 'USDT', bch: 'BCH', doge: 'DOGE', xrp: 'XRP',
         ada: 'ADA', bnb: 'BNB', usdc: 'USDC',
+        nano: 'NANO', xno: 'NANO',
       };
       normalizedBody.chain = currencyMap[normalizedBody.currency.toLowerCase()] || normalizedBody.currency.toUpperCase();
       delete normalizedBody.currency;

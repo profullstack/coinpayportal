@@ -49,6 +49,7 @@ const STATIC_FEES_USD: Record<string, number> = {
   'XRP': 0.001,   // Ripple: very low fees
   'ADA': 0.20,    // Cardano: ~$0.15-0.30
   'BNB': 0.10,    // Binance Smart Chain: ~$0.05-0.20
+  'NANO': 0,      // Nano: feeless
 };
 
 /**
@@ -334,6 +335,9 @@ export async function getEstimatedNetworkFee(blockchain: string): Promise<number
     ? blockchain.replace('USDT_', '')
     : blockchain;
 
+  // Nano is feeless: no buffer, no $0.01 floor.
+  if (baseChain === 'NANO') return 0;
+
   // Check cache first
   const cacheKey = `fee_${baseChain}`;
   const cached = feeCache.get(cacheKey);
@@ -362,6 +366,7 @@ export async function getEstimatedNetworkFee(blockchain: string): Promise<number
     case 'XRP':
     case 'ADA':
     case 'BNB':
+    case 'NANO':
       // These chains have predictable low fees, use static values
       fee = STATIC_FEES_USD[baseChain];
       break;

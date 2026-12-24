@@ -1,7 +1,7 @@
 {
   "name": "@profullstack/coinpay",
-  "version": "0.34.0",
-  "description": "CoinPay SDK & CLI — Accept cryptocurrency and card payments (BTC, ETH, SOL, POL, BCH, USDC) with wallet, swap and a live finances dashboard",
+  "version": "0.35.0",
+  "description": "CoinPay SDK & CLI — Accept cryptocurrency and card payments (BTC, ETH, SOL, POL, BCH, XNO, USDC) with wallet, swap and a live finances dashboard",
   "type": "module",
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
@@ -36,6 +36,10 @@
     "./agents": {
       "import": "./src/agents.js",
       "types": "./src/agents.d.ts"
+    },
+    "./nano": {
+      "import": "./src/nano.js",
+      "types": "./src/nano.d.ts"
     },
     "./swap": {
       "import": "./src/swap.js",
@@ -103,6 +107,8 @@
     "bitcoin",
     "ethereum",
     "solana",
+    "nano",
+    "xno",
     "polygon",
     "usdc",
     "stablecoin",

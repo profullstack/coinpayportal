@@ -151,7 +151,7 @@ interface Address {
   derivationPath: string;
 }
 
-type Chain = 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL' | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL';
+type Chain = 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL' | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'NANO';
 ```
 
 #### Balance Methods

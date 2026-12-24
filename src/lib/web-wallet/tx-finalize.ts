@@ -7,6 +7,8 @@
  * Called by the main payment monitor daemon on each cycle.
  */
 
+import { isNanoBlockConfirmed } from './nano';
+
 // ── RPC Endpoints ──
 
 const RPC_ENDPOINTS: Record<string, string> = {
@@ -27,6 +29,8 @@ const REQUIRED_CONFIRMATIONS: Record<string, number> = {
   USDC_ETH: 12,
   USDC_POL: 128,
   USDC_SOL: 32,
+  // Nano blocks are final once cemented (block_info confirmed=true).
+  NANO: 1,
 };
 
 /**
@@ -274,6 +278,13 @@ async function checkBCH(txHash: string): Promise<TxStatus | null> {
 
 // ── Unified checker ──
 
+/** Nano: confirmed once the node reports the block cemented. */
+async function checkNANO(txHash: string): Promise<TxStatus | null> {
+  const confirmed = await isNanoBlockConfirmed(txHash);
+  if (confirmed === null) return null;
+  return { confirmed, confirmations: confirmed ? 1 : 0 };
+}
+
 function checkOnChain(txHash: string, chain: string): Promise<TxStatus | null> {
   switch (chain) {
     case 'BTC': return checkBTC(txHash);
@@ -281,6 +292,7 @@ function checkOnChain(txHash: string, chain: string): Promise<TxStatus | null> {
     case 'ETH': case 'USDC_ETH': return checkEVM(txHash, chain);
     case 'POL': case 'USDC_POL': return checkEVM(txHash, chain);
     case 'SOL': case 'USDC_SOL': return checkSOL(txHash);
+    case 'NANO': return checkNANO(txHash);
     default: return Promise.resolve(null);
   }
 }

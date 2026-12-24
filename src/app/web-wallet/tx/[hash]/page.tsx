@@ -23,6 +23,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDC_ETH: 'https://etherscan.io/tx/',
   USDC_POL: 'https://polygonscan.com/tx/',
   USDC_SOL: 'https://explorer.solana.com/tx/',
+  NANO: 'https://blocklattice.io/block/',
 };
 
 export default function TransactionRedirectPage({

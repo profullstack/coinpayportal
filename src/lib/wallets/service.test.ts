@@ -523,6 +523,7 @@ describe('Wallet Service', () => {
         'ADA',
         'DOGE',
         'POL',
+        'NANO',
       ]);
     });
 

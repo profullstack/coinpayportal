@@ -18,6 +18,8 @@ export declare const WalletChain: {
   readonly USDT_ETH: 'USDT_ETH';
   readonly USDT_POL: 'USDT_POL';
   readonly USDT_SOL: 'USDT_SOL';
+  /** Nano (XNO): SLIP-10 ed25519-blake2b, m/44'/165'/i' */
+  readonly NANO: 'NANO';
 };
 
 export type WalletChainType = (typeof WalletChain)[keyof typeof WalletChain];
@@ -233,6 +235,20 @@ export declare class WalletClient {
    * Encrypt and backup the seed phrase
    */
   backupSeed(password: string): Promise<string>;
+
+  /**
+   * Check and sign server-prepared Nano blocks (the `unsigned_tx` of
+   * prepare-tx, `{ type: 'nano', blocks: [{ subtype, block, hash }] }`, or the
+   * whole response). Every hash is recomputed locally; mismatches, blocks for
+   * another account and broken chains are refused.
+   */
+  signNanoBlocks(params: {
+    prepared: unknown;
+    index?: number;
+    to?: string;
+    amountRaw?: bigint | string;
+    previousBalanceRaw?: bigint | string;
+  }): import('./nano.js').SignedNanoBlock[];
 }
 
 /**
@@ -257,7 +273,7 @@ export declare function getDerivationPath(chain: string, index?: number): string
  * wallet.js but previously missing from these type declarations.)
  *
  * @param seed - Raw seed bytes, e.g. bip39.mnemonicToSeedSync(mnemonic)
- * @param chain - Chain id (e.g. 'BTC', 'ETH', 'SOL', 'POL', 'BCH')
+ * @param chain - Chain id (e.g. 'BTC', 'ETH', 'SOL', 'POL', 'BCH', 'NANO')
  * @param index - Address index (default 0)
  */
 export declare function deriveAddress(seed: Uint8Array, chain: string, index?: number): string;

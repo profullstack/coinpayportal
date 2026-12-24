@@ -12,6 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WalletChain } from './identity';
 import { SOLANA_MAX_TX_VERSION } from '../blockchain/solana-rpc';
+import { fetchNanoWalletHistory } from './nano';
 
 // ──────────────────────────────────────────────
 // Types
@@ -1915,9 +1916,37 @@ export async function fetchOnChainHistory(
       return fetchUSDTEVMHistory(address, rpc.POL, 'USDT_POL');
     case 'USDT_SOL':
       return fetchUSDTSOLHistory(address, rpc.SOL);
+    case 'NANO':
+      return fetchNANOHistory(address);
     default:
       return [];
   }
+}
+
+// ──────────────────────────────────────────────
+// Nano
+// ──────────────────────────────────────────────
+
+/**
+ * Nano history from the node in NANO_RPC_URL. Receivable (not yet pocketed)
+ * funds come back as pending incoming; incoming rows are keyed by the
+ * sender's send block hash so the later receive confirms the same row.
+ */
+async function fetchNANOHistory(address: string): Promise<IndexedTransaction[]> {
+  const entries = await fetchNanoWalletHistory(address);
+  return entries.map((e) => ({
+    txHash: e.txHash,
+    chain: 'NANO' as WalletChain,
+    direction: e.direction,
+    amount: e.amount,
+    fromAddress: e.fromAddress,
+    toAddress: e.toAddress,
+    status: e.status,
+    confirmations: e.status === 'confirmed' ? 1 : 0,
+    timestamp: e.timestamp,
+    fee: '0',
+    blockNumber: e.height ?? undefined,
+  }));
 }
 
 // ──────────────────────────────────────────────
@@ -1983,7 +2012,7 @@ export async function syncAddressHistory(
         from_address: tx.fromAddress,
         to_address: tx.toAddress,
         fee_amount: tx.fee ? parseFloat(tx.fee) : null,
-        fee_currency: chain.includes('USDC') ? 'USDC' : chain.includes('USDT') ? 'USDT' : chain.replace(/^USD[CT]_/, ''),
+        fee_currency: chain.includes('USDC') ? 'USDC' : chain.includes('USDT') ? 'USDT' : chain === 'NANO' ? 'XNO' : chain.replace(/^USD[CT]_/, ''),
         confirmations: tx.confirmations,
         block_number: tx.blockNumber || null,
         block_timestamp: tx.timestamp,
@@ -1999,6 +2028,19 @@ export async function syncAddressHistory(
 
       if (!upsertError) {
         result.newTransactions++;
+      }
+
+      // Nano: a receivable is stored as `pending` under the sender's block
+      // hash, and the receive that later pockets it carries the same key. The
+      // upsert above ignores duplicates, so promote the existing row here.
+      if (chain === 'NANO' && tx.status === 'confirmed') {
+        await supabase
+          .from('wallet_transactions')
+          .update({ status: 'confirmed', confirmations: 1, block_number: tx.blockNumber || null })
+          .eq('chain', 'NANO')
+          .eq('tx_hash', tx.txHash)
+          .eq('wallet_id', walletId)
+          .neq('status', 'confirmed');
       }
       // If it's a duplicate (conflict), that's expected — we just skip
     } catch (err: unknown) {

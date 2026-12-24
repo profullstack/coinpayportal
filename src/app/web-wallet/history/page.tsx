@@ -23,6 +23,7 @@ const CHAINS = [
   { value: 'DOGE', label: 'Dogecoin (DOGE)' },
   { value: 'XRP', label: 'XRP' },
   { value: 'ADA', label: 'Cardano (ADA)' },
+  { value: 'NANO', label: 'Nano (XNO)' },
   { value: 'USDT_ETH', label: 'USDT (Ethereum)' },
   { value: 'USDT_POL', label: 'USDT (Polygon)' },
   { value: 'USDT_SOL', label: 'USDT (Solana)' },

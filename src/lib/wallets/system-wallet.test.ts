@@ -79,6 +79,7 @@ describe('System Wallet', () => {
       process.env.SYSTEM_MNEMONIC_DOGE = TEST_MNEMONIC;
       process.env.SYSTEM_MNEMONIC_XRP = TEST_MNEMONIC;
       process.env.SYSTEM_MNEMONIC_ADA = TEST_MNEMONIC;
+      process.env.SYSTEM_MNEMONIC_NANO = TEST_MNEMONIC;
     });
 
     afterEach(() => {
@@ -281,6 +282,31 @@ describe('System Wallet', () => {
         const result0 = await deriveSystemPaymentAddress('XRP', 0);
         const result1 = await deriveSystemPaymentAddress('XRP', 1);
         expect(result0.address).not.toBe(result1.address);
+      });
+    });
+
+    describe('NANO derivation', () => {
+      // The system wallet has no BIP39 passphrase, so the published Nano
+      // vector (which uses one) does not apply; assert validity, determinism
+      // and that the stored key really is the key for the address.
+      it('derives a valid nano_ address at m/44\'/165\'/i\'', async () => {
+        const { isValidNanoAddress, nanoAddressFromPrivateKey, hexToBytes } = await import('../nano');
+        const result = await deriveSystemPaymentAddress('NANO', 0);
+        expect(result.address).toMatch(/^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/);
+        expect(isValidNanoAddress(result.address)).toBe(true);
+        expect(result.derivationPath).toBe("m/44'/165'/0'");
+        expect(result.cryptocurrency).toBe('NANO');
+        expect(result.privateKey).toMatch(/^[0-9a-f]{64}$/);
+        expect(nanoAddressFromPrivateKey(hexToBytes(result.privateKey))).toBe(result.address);
+      });
+
+      it('is deterministic and distinct per index', async () => {
+        const a = await deriveSystemPaymentAddress('NANO', 3);
+        const b = await deriveSystemPaymentAddress('NANO', 3);
+        const c = await deriveSystemPaymentAddress('NANO', 4);
+        expect(a.address).toBe(b.address);
+        expect(a.privateKey).toBe(b.privateKey);
+        expect(a.address).not.toBe(c.address);
       });
     });
 
