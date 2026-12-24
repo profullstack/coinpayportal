@@ -15,6 +15,7 @@ import { estimateFees, type FeeEstimate } from './fees';
 import { evmRpcCall } from './evm-rpc';
 import { fetchBalance } from './balance';
 import { checkSpendable } from './spendable';
+import { splTransferInstructions } from './spl';
 import {
   prepareNanoUnsignedTx,
   parseXno,
@@ -460,14 +461,16 @@ async function prepareSOLTransaction(
   const recentBlockhash = await getRecentBlockhash(rpcUrl);
 
   if (chain === 'USDC_SOL' || chain === 'USDT_SOL') {
-    // SPL token transfer — client needs to build the full instruction
-    // Server provides the blockhash and token mint info
+    // SPL token transfer. Until 2026-12-24 this went out with no instructions
+    // ("client builds it"), but the wallet signs what it is given, so every
+    // USDC/USDT payment from the web wallet was refused by verify-prepared.
+    const tokenMint = TOKEN_MINTS[chain];
     return {
       type: 'sol',
       recentBlockhash,
       feePayer: from,
-      tokenMint: TOKEN_MINTS[chain],
-      instructions: [], // Client builds SPL transfer instruction
+      tokenMint,
+      instructions: splTransferInstructions(from, to, tokenMint, amount, 6),
     };
   }
 

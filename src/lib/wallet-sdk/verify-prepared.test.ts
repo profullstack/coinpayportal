@@ -93,6 +93,35 @@ describe('preparedTxPaysRecipient', () => {
     expect(preparedTxPaysRecipient(byField, 'SomeOtherAddress1111111111111111111111111')).toBe(false);
   });
 
+  it('checks a USDC transfer on Solana against the recipient token account', async () => {
+    const { splTransferInstructions } = await import('../web-wallet/spl');
+    const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const from = 'DRpbCBMxVnDK7maPM5tGv6MvB3v1sRMC86PZ8okm21hy';
+    const merchant = '7EjonYYLFKrfpkKQ4QnLibFBhC8S8G3xbVU5Sg8cHiWX';
+    const thief = 'GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ';
+    const tx = (to: string) => ({
+      type: 'sol', recentBlockhash: 'x', feePayer: from, tokenMint: mint,
+      instructions: splTransferInstructions(from, to, mint, '5', 6),
+    }) as unknown as UnsignedTransactionData;
+
+    expect(preparedTxPaysRecipient(tx(merchant), merchant)).toBe(true);
+    expect(preparedTxPaysRecipient(tx(thief), merchant)).toBe(false);
+    // The empty token transfer the server used to send pays nobody.
+    const empty = { type: 'sol', recentBlockhash: 'x', feePayer: from, tokenMint: mint, instructions: [] } as unknown as UnsignedTransactionData;
+    expect(preparedTxPaysRecipient(empty, merchant)).toBe(false);
+    // Naming the merchant in some other instruction is not paying them.
+    const named = { ...(tx(thief) as object), instructions: [...(tx(thief) as unknown as { instructions: unknown[] }).instructions, { programId: 'x', keys: [{ pubkey: merchant }], data: '' }] } as unknown as UnsignedTransactionData;
+    expect(preparedTxPaysRecipient(named, merchant)).toBe(false);
+  });
+
+  it('turns a decimal amount into token base units exactly', async () => {
+    const { toBaseUnits } = await import('../web-wallet/spl');
+    expect(toBaseUnits('5', 6)).toBe(5_000_000n);
+    expect(toBaseUnits('4.25', 6)).toBe(4_250_000n);
+    expect(toBaseUnits('0.1234567', 6)).toBe(123_456n);
+    expect(() => toBaseUnits('-1', 6)).toThrow();
+  });
+
   it('refuses an unrecognised shape rather than passing it', () => {
     // "Cannot check" must not read as "checked and fine".
     const weird = { type: 'quantum' } as unknown as UnsignedTransactionData;
