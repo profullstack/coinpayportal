@@ -46,9 +46,6 @@ export default function SignupPage() {
   const validatePassword = (password: string): string | null => {
     if (!password) return 'Password is required';
     if (password.length < 8) return 'Must be at least 8 characters';
-    if (!/[A-Z]/.test(password)) return 'Must contain an uppercase letter';
-    if (!/[a-z]/.test(password)) return 'Must contain a lowercase letter';
-    if (!/[0-9]/.test(password)) return 'Must contain a number';
     return null;
   };
 
@@ -212,7 +209,7 @@ export default function SignupPage() {
                 <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>
               )}
               <p className="mt-1 text-xs text-gray-500">
-                Must be at least 8 characters with uppercase, lowercase, and numbers
+                At least 8 characters. A few words you can remember work well.
               </p>
             </div>
 

@@ -486,6 +486,13 @@ describe('Auth Service', () => {
       expect(result.error).toContain('Invalid or expired');
     });
 
+    it('accepts a password of plain lowercase words', async () => {
+      const result = await resetPassword(mockSupabase, 'some-token', 'purple lamp river');
+
+      // Past the password check: it fails on the made-up token, not on the password.
+      expect(result.error ?? '').not.toContain('Password must');
+    });
+
     it('should reject weak password', async () => {
       const result = await resetPassword(mockSupabase, 'some-token', '123');
 

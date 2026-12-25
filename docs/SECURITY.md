@@ -133,7 +133,6 @@ async function verifyPassword(password: string, hash: string): Promise<boolean> 
 
 #### Password Requirements
 - Minimum 12 characters
-- Must include: uppercase, lowercase, number, special character
 - Cannot contain email or username
 - Check against common password lists
 - Enforce password history (last 5 passwords)
