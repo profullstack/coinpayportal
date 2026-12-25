@@ -101,7 +101,7 @@ importers:
         version: 0.1.1
       '@profullstack/footer':
         specifier: latest
-        version: 0.7.13(react@19.3.1)
+        version: 0.9.1(react@19.3.1)
       '@profullstack/footprint':
         specifier: workspace:*
         version: link:packages/footprint
@@ -1554,8 +1554,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@profullstack/footer@0.7.13':
-    resolution: {integrity: sha512-Fehaudy6pwBY3YKGEydwix/YAf4IEIblcEkvSoBkb4c75wHbBFXmnlYzsdptvtxKXibngCoy8D+3JVcv4EPZCQ==}
+  '@profullstack/footer@0.9.1':
+    resolution: {integrity: sha512-tyV7TIcvm8g5u22KjlBuMrUcHUtgEkucsfOEm4oW4pVu9P7Tk74KkDE9Kzk639r6tt4z4AWLWYs9/7cAkJFgNA==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -6330,7 +6330,7 @@ snapshots:
 
   '@profullstack/fleet@0.1.1': {}
 
-  '@profullstack/footer@0.7.13(react@19.3.1)':
+  '@profullstack/footer@0.9.1(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
 
