@@ -46,6 +46,7 @@ import {
   sealFor,
   unlockVault,
   VaultLockedError,
+  verifyVaultKey,
 } from '../vault/vault-service';
 import { assertMnemonicNotRetired, getSystemKeyGeneration, mnemonicFingerprint, setSealedKeyGeneration } from './key-generation';
 
@@ -594,7 +595,10 @@ export interface RekeyResult {
  * that backup is dropped. The unlock carries over to the new vault with the
  * same expiry.
  */
-export async function rekeyOperatorVault(newRecord: unknown, newDataKeyB64: string): Promise<RekeyResult> {
+export async function rekeyOperatorVault(newRecord: unknown, newDataKeyB64: string, currentDataKeyB64: string): Promise<RekeyResult> {
+  // Unlocked is not consent: the keys stay unlocked for days so payments forward, and on 2026-12-24 someone with a
+  // stolen admin login re-keyed the vault to a passphrase of their own. Prove the CURRENT passphrase, always.
+  await verifyVaultKey('operator', OPERATOR_SUBJECT_ID, currentDataKeyB64);
   const oldKey = getUnlockedKey('operator', OPERATOR_SUBJECT_ID);
   const status = unlockStatus('operator', OPERATOR_SUBJECT_ID);
   if (!oldKey || !status.unlocked || !status.expiresAt) throw new OperatorKeysLockedError('Unlock the operator keys first: the re-key opens every secret with the current key');

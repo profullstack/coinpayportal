@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/admin-guard';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { OPERATOR_SUBJECT_ID, verifyVaultKey } from '@/lib/vault/vault-service';
+import { auditOperatorVault } from '@/lib/vault/operator-vault-audit';
 import { dropRekeyBackup, listRekeyBackups, restoreRekeyBackup } from '@/lib/wallets/operator-keys';
 
 /**
@@ -46,12 +47,14 @@ export async function POST(req: NextRequest) {
   try {
     if (body.action === 'restore') {
       const out = await restoreRekeyBackup(retired, body.data_key ?? '');
+      await auditOperatorVault(req, guard.id, 'restore', { retired_vault: retired });
       console.log(`[operator-vault] restore of ${retired} by admin ${guard.id}: ${JSON.stringify(out)}`);
       return NextResponse.json({ success: true, ...out });
     }
     if (body.action === 'drop') {
       await verifyVaultKey('operator', OPERATOR_SUBJECT_ID, body.data_key ?? '');
       await dropRekeyBackup(retired);
+      await auditOperatorVault(req, guard.id, 'drop_backup', { retired_vault: retired });
       console.log(`[operator-vault] backup ${retired} dropped by admin ${guard.id}`);
       return NextResponse.json({ success: true });
     }

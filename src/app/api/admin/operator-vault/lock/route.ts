@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/admin-guard';
 import { OPERATOR_SUBJECT_ID, vaultErrorBody, verifyVaultKey } from '@/lib/vault/vault-service';
+import { auditOperatorVault } from '@/lib/vault/operator-vault-audit';
 import { lockOperatorKeys } from '@/lib/wallets/operator-keys';
 
 /**
@@ -34,5 +35,6 @@ export async function POST(req: NextRequest) {
   }
   const wasUnlocked = lockOperatorKeys();
   console.log(`[operator-vault] locked by admin ${guard.id}`);
+  await auditOperatorVault(req, guard.id, 'lock');
   return NextResponse.json({ success: true, unlocked: false, wasUnlocked });
 }
