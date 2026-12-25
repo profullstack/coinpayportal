@@ -18,6 +18,7 @@ import {
   type SimpleFinProtocolVersion,
 } from './simplefin';
 import { fetchAccountSetForProvider, isProviderEnabled, ProviderDisabledError } from './provider';
+import { handoffFromDisabledProviders } from './provider-handoff';
 import { removePlaidItem } from './plaid';
 import { inferAccountKind, categorizeTransaction } from './classify';
 import { parseExactAmount, normalizeCurrency, type ExactAmount } from './decimal';
@@ -1034,6 +1035,13 @@ export async function ingestAccountSet(options: IngestOptions): Promise<SyncResu
   }
   const { error: windowError } = await supabase.from('finance_fetch_windows').insert(windowRows);
   if (windowError) throw new Error(`Could not record fetch coverage: ${windowError.message}`);
+
+  // Best effort: the data is stored, and the next sync tries again.
+  try {
+    await handoffFromDisabledProviders(connectionId, merchantId);
+  } catch (err) {
+    console.error('[finances/sync] provider handoff failed', err instanceof Error ? err.message : err);
+  }
 
   return {
     connectionId,
