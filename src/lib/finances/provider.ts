@@ -38,6 +38,24 @@ export function isPlaidEnabled(): boolean {
   return process.env.FINANCES_PLAID_ENABLED === 'true' && isPlaidConfigured();
 }
 
+/**
+ * Whether connections of this provider may be synced here. Turning Plaid off
+ * stops its existing connections too, not just the link button: they keep
+ * their accounts and history, and nothing is requested upstream.
+ */
+export function isProviderEnabled(provider: string): boolean {
+  return provider === 'plaid' ? isPlaidEnabled() : true;
+}
+
+/** A sync was asked for on a provider this deployment has switched off. */
+export class ProviderDisabledError extends Error {
+  readonly code = 'provider_disabled';
+  constructor(provider: string) {
+    super(`${provider === 'plaid' ? 'Plaid' : provider} syncing is turned off. Imported history is kept.`);
+    this.name = 'ProviderDisabledError';
+  }
+}
+
 export interface ProviderFetchOptions {
   startDate?: Date;
   /** Exclusive end of the window. Defaults to now. */

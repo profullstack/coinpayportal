@@ -25,6 +25,7 @@ export type FinanceErrorCode =
   | 'identity_review_required'
   | 'claim_outcome_unknown'
   | 'claim_rejected'
+  | 'provider_disabled'
   | 'provider_reconnect_required'
   | 'provider_payment_required'
   | 'provider_rate_limited'
@@ -97,6 +98,7 @@ export function financeErrorFromException(err: unknown, fallback = 'Request fail
   if (isVaultError(err)) return financeError(err.code, err.message, err.status);
   const code = (err as { code?: string } | null)?.code;
   const message = err instanceof Error ? err.message : fallback;
+  if (code === 'provider_disabled') return financeError(code, message, 409);
   if (code === 'provider_reconnect_required') return financeError(code, message, 409);
   if (code === 'provider_payment_required') return financeError(code, message, 402);
   if (code === 'provider_rate_limited') return financeError(code, message, 429, { retryable: true });

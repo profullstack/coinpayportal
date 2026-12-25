@@ -80,6 +80,7 @@ interface ConnectionLite {
   sync_consent_at?: string | null;
   next_sync_at?: string | null;
   last_synced_at?: string | null;
+  provider_enabled?: boolean;
 }
 
 interface Props {
@@ -490,14 +491,14 @@ export default function ReportsAndStatements({ accounts, connections = [], authH
           </div>
         </div>
 
-        {connections.filter((c) => c.lifecycle_state !== 'disconnected').length > 0 && (
+        {connections.filter((c) => c.lifecycle_state !== 'disconnected' && c.provider_enabled !== false).length > 0 && (
           <div className="mt-3 rounded border border-slate-800 bg-slate-950/40 p-3">
             <div className="text-xs text-gray-400 mb-1">
               Background sync. The daemon pulls opted-in connections every 30 minutes, throttled to the provider request budget (20 a day per connection, 4 kept for Sync now).
             </div>
             <div className="flex flex-wrap gap-2">
               {connections
-                .filter((c) => c.lifecycle_state !== 'disconnected')
+                .filter((c) => c.lifecycle_state !== 'disconnected' && c.provider_enabled !== false)
                 .map((c) => (
                   <label key={c.id} className="flex items-center gap-2 rounded border border-slate-700 px-2 py-1 text-xs text-gray-200">
                     <input

@@ -17,7 +17,7 @@ import {
   type SimpleFinAccountSet,
   type SimpleFinProtocolVersion,
 } from './simplefin';
-import { fetchAccountSetForProvider } from './provider';
+import { fetchAccountSetForProvider, isProviderEnabled, ProviderDisabledError } from './provider';
 import { removePlaidItem } from './plaid';
 import { inferAccountKind, categorizeTransaction } from './classify';
 import { parseExactAmount, normalizeCurrency, type ExactAmount } from './decimal';
@@ -392,6 +392,7 @@ export async function fetchForConnection(
     connectionId,
     merchantId,
   );
+  if (!isProviderEnabled(provider)) throw new ProviderDisabledError(provider);
   await recordRequestUsage(connectionId, window.requestClass ?? 'interactive', window.jobId ?? null);
   const set = await fetchAccountSetForProvider(provider, credential, {
     startDate: window.start,
@@ -1193,6 +1194,7 @@ export async function syncConnection(
 
     const existing = await getConnection(connectionId, merchantId);
     if (!existing) throw new Error('Finance connection not found');
+    if (!isProviderEnabled(existing.provider)) throw new ProviderDisabledError(existing.provider);
     const budget = await checkRequestBudget(connectionId, requestClass, endDate);
     if (!budget.allowed) throw new BudgetExhaustedError(budget);
 
@@ -1224,6 +1226,8 @@ export async function syncConnection(
 
     return result;
   } catch (err) {
+    // Switched off is a setting, not a sync outcome: leave the row alone.
+    if (err instanceof ProviderDisabledError) throw err;
     const message = redactAccessUrl(err instanceof Error ? err.message : 'Unknown sync failure');
     // Scoped by owner as well as id. This runs for *any* failure, including
     // "connection not found" — which is exactly what a caller passing someone
@@ -1231,36 +1235,64 @@ export async function syncConnection(
     // would stamp an error onto a stranger's connection.
     const lifecycle = lifecycleStateFor(err);
     await recordConnectionOutcome(connectionId, merchantId, {
-      last_synced_at: new Date().toISOString(),
-      last_sync_status: 'error',
+      // `last_synced_at` stays at the last sync that worked. Stamping it here
+      // made a failing feed read "Last synced 1 minute ago".
+      last_sync_status: isVaultError(err) ? 'locked' : 'error',
       last_sync_error: message.slice(0, 2000),
       ...(lifecycle ? { lifecycle_state: lifecycle } : {}),
     });
     if (err instanceof BudgetExhaustedError) throw err;
     const wrapped = new Error(message);
-    if (err instanceof ProviderRequestError) (wrapped as Error & { code?: string }).code = err.code;
+    if (err instanceof ProviderRequestError || isVaultError(err)) (wrapped as Error & { code?: string }).code = err.code;
     throw wrapped;
   }
 }
 
-/** Sync every active connection belonging to one merchant. */
+export interface SyncFailure {
+  connectionId: string;
+  provider: string;
+  label: string | null;
+  error: string;
+  code: string | null;
+}
+
+/**
+ * Sync every active connection belonging to one merchant.
+ *
+ * One feed failing does not stop or hide the others: it is reported in
+ * `failures` beside the feeds that worked. Throws only when none worked.
+ */
 export async function syncAllConnections(
   merchantId: string,
   { days = DEFAULT_SYNC_DAYS }: { days?: number } = {},
-): Promise<SyncResult[]> {
+): Promise<{ results: SyncResult[]; failures: SyncFailure[] }> {
   const connections = (await listConnections(merchantId)).filter(
-    (c) => c.is_active && c.lifecycle_state !== 'disconnected',
+    (c) => c.is_active && c.lifecycle_state !== 'disconnected' && isProviderEnabled(c.provider),
   );
   const results: SyncResult[] = [];
+  const failures: SyncFailure[] = [];
+  let firstError: unknown = null;
 
   // Sequential on purpose: SimpleFIN allows roughly 24 requests per day *per
   // connection*, and parallel requests would spend one merchant's budget in
   // bursts for no gain.
   for (const connection of connections) {
-    results.push(await syncConnection(connection.id, merchantId, { days }));
+    try {
+      results.push(await syncConnection(connection.id, merchantId, { days }));
+    } catch (err) {
+      firstError ??= err;
+      failures.push({
+        connectionId: connection.id,
+        provider: connection.provider,
+        label: connection.label,
+        error: err instanceof Error ? err.message : 'Sync failed',
+        code: (err as { code?: string } | null)?.code ?? null,
+      });
+    }
   }
 
-  return results;
+  if (results.length === 0 && firstError) throw firstError;
+  return { results, failures };
 }
 
 /**

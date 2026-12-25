@@ -33,9 +33,9 @@ export async function POST(req: NextRequest) {
   const days = Number.isFinite(parsedDays) ? parsedDays : DEFAULT_SYNC_DAYS;
 
   try {
-    const results =
+    const { results, failures } =
       typeof body.connectionId === 'string' && body.connectionId
-        ? [await syncConnection(body.connectionId, guard.id, { days })]
+        ? { results: [await syncConnection(body.connectionId, guard.id, { days })], failures: [] }
         : await syncAllConnections(guard.id, { days });
 
     if (results.length === 0) {
@@ -56,10 +56,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       results,
+      failures,
       totals,
       // A partial sync is a success with holes in it, not a failure — say so
       // rather than letting a silently short result read as complete.
-      status: results.some((r) => r.status === 'partial') ? 'partial' : 'ok',
+      status: failures.length > 0 || results.some((r) => r.status === 'partial') ? 'partial' : 'ok',
     });
   } catch (err) {
     // The local request budget is a 429 with a retry time, not a provider
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
     // The message is already credential-redacted by the sync layer, and it is
     // the only way an operator learns that a bank needs re-authenticating.
     const code = (err as { code?: string } | null)?.code;
-    const status = code === 'provider_payment_required' ? 402 : code === 'provider_reconnect_required' ? 409 : code === 'provider_rate_limited' ? 429 : 502;
+    const status = code === 'vault_locked' || code === 'vault_missing' ? 423 : code === 'provider_disabled' ? 409 : code === 'provider_payment_required' ? 402 : code === 'provider_reconnect_required' ? 409 : code === 'provider_rate_limited' ? 429 : 502;
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Sync failed', ...(code ? { code } : {}) },
       { status },
