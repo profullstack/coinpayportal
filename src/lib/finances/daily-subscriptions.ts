@@ -245,12 +245,18 @@ export async function backfillDefaultSchedules(
 /** Merchants (among `merchantIds`, or all) with a connection that is not disconnected. */
 async function liveConnections(merchantIds?: string[]): Promise<Set<string>> {
   const supabase = getSupabaseAdmin();
-  let connQuery = supabase.from('finance_connections').select('merchant_id').neq('lifecycle_state', 'disconnected');
-  if (merchantIds) connQuery = connQuery.in('merchant_id', merchantIds);
-  const { data: conns, error: connError } = await connQuery.limit(10_000);
-  if (connError) throw new Error(`Could not read connections: ${connError.message}`);
-  const connected = new Set((conns ?? []).map((r) => r.merchant_id as string).filter(Boolean));
-  if (merchantIds) for (const id of [...connected]) if (!merchantIds.includes(id)) connected.delete(id);
+  const connected = new Set<string>();
+  // Ids travel in the URL: over a thousand in one request is a 400 Bad Request.
+  for (const part of merchantIds ? chunks(merchantIds) : [null]) {
+    let query = supabase.from('finance_connections').select('merchant_id').neq('lifecycle_state', 'disconnected');
+    if (part) query = query.in('merchant_id', part);
+    const { data, error } = await query.limit(10_000);
+    if (error) throw new Error(`Could not read connections: ${error.message}`);
+    for (const row of data ?? []) {
+      const id = row.merchant_id as string | null;
+      if (id && (!part || part.includes(id))) connected.add(id);
+    }
+  }
   return connected;
 }
 

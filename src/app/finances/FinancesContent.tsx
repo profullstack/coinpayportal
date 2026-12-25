@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePlaidLink } from './usePlaidLink';
 import FeedStatus, { describeSync } from './FeedStatus';
+import VaultUnlock from './VaultUnlock';
 import ReportsAndStatements from './ReportsAndStatements';
 import DueSoonSection from './DueSoonSection';
 import OfxStatements from './OfxStatements';
@@ -158,6 +159,7 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
   const [issuerEnabled,setIssuerEnabled]=useState(false);
   const [feeds,setFeeds]=useState<Array<{connection_id:string;status:string}>>([]);
   const [plaidEnabled, setPlaidEnabled] = useState(false);
+  const [needsUnlock, setNeedsUnlock] = useState(false);
 
   const loadOverview = useCallback(async () => {
     // Bounces to /login when there is no session, the same way /dashboard does.
@@ -189,6 +191,7 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
         setIssuerEnabled(connectionsData.issuerStatementsEnabled === true);
         setFeeds(connectionsData.statementFeeds ?? []);
         setPlaidEnabled(connectionsData.plaidEnabled === true);
+        setNeedsUnlock(connectionsData.vault?.unlocked === false && connectionsData.vault?.canUnlock === true);
       }
     } catch {
       setError('Network error loading finances.');
@@ -431,6 +434,9 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
       }} />
 
       <FeedStatus connections={connections} />
+      {needsUnlock && connections.some((c) => c.provider !== 'ofx' && c.is_active && c.provider_enabled !== false) && (
+        <VaultUnlock authHeaders={authHeaders} onUnlocked={handleSync} />
+      )}
 
       {notice && (
         <div className="mb-6 rounded border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300 whitespace-pre-line">

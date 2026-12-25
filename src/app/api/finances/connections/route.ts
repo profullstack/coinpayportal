@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireFinanceAccess } from '@/lib/finances/access';
 import { listConnections, createConnection } from '@/lib/finances/sync';
-import { hasVault, VaultMissingError } from '@/lib/vault/vault-service';
+import { hasVault, merchantUnlocked, VaultMissingError } from '@/lib/vault/vault-service';
 import { claimSetupToken, redactAccessUrl, ClaimError, decodeSetupToken, assertAllowedProviderUrl } from '@/lib/finances/simplefin';
 import { feedStates, statementFeedsEnabled } from '@/lib/finances/statement-feed';
 import { isPlaidEnabled, isProviderEnabled } from '@/lib/finances/provider';
@@ -28,6 +28,8 @@ export async function GET(req: NextRequest) {
         // rather than from its own endpoint so the page cannot render a link
         // option in the moment before a second request answers.
         plaidEnabled: isPlaidEnabled(),
+        // Only the owner can unlock; a teammate just sees that syncing is paused.
+        vault: { unlocked: merchantUnlocked(guard.id), canUnlock: guard.actorId === guard.id },
         issuerStatementsEnabled: statementFeedsEnabled(),
         statementFeeds: statementFeedsEnabled() ? await feedStates(guard.id) : [],
       },
