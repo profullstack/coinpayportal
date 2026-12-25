@@ -4,7 +4,7 @@ import { listConnections, createConnection } from '@/lib/finances/sync';
 import { hasVault, VaultMissingError } from '@/lib/vault/vault-service';
 import { claimSetupToken, redactAccessUrl, ClaimError, decodeSetupToken, assertAllowedProviderUrl } from '@/lib/finances/simplefin';
 import { feedStates, statementFeedsEnabled } from '@/lib/finances/statement-feed';
-import { isPlaidEnabled } from '@/lib/finances/provider';
+import { isPlaidEnabled, isProviderEnabled } from '@/lib/finances/provider';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { auditFinance, findReceipt } from '@/lib/finances/audit';
 import { idempotencyKeyFrom } from '@/lib/finances/api';
@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
   try {
     return NextResponse.json(
       {
-        connections: await listConnections(guard.id),
+        // `provider_enabled: false` = this deployment no longer syncs that provider.
+        connections: (await listConnections(guard.id)).map((c) => ({ ...c, provider_enabled: isProviderEnabled(c.provider) })),
         // Whether to offer the Plaid button at all. Sent with the connections
         // rather than from its own endpoint so the page cannot render a link
         // option in the moment before a second request answers.

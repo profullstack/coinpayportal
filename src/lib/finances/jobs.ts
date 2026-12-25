@@ -7,6 +7,7 @@ import { fetchForConnection, ingestAccountSet, lifecycleStateFor, getConnection,
 import { ProviderRequestError } from './simplefin';
 import { redactAccessUrl } from './simplefin';
 import { isVaultError, merchantUnlocked, VaultLockedError } from '../vault/vault-service';
+import { isProviderEnabled, ProviderDisabledError } from './provider';
 
 /**
  * Durable finance jobs.
@@ -232,16 +233,17 @@ export async function createBackfillJobs(req: BackfillRequest): Promise<FinanceJ
     const conn = await getConnection(req.connectionId, req.merchantId);
     if (!conn) throw new Error('Finance connection not found');
     if (conn.lifecycle_state === 'disconnected') throw new Error('This connection is disconnected');
+    if (!isProviderEnabled(conn.provider)) throw new ProviderDisabledError(conn.provider);
     connectionIds = [conn.id];
   } else {
     const { data, error } = await supabase
       .from('finance_connections')
-      .select('id')
+      .select('id, provider')
       .eq('merchant_id', req.merchantId)
       .eq('is_active', true)
       .neq('lifecycle_state', 'disconnected');
     if (error) throw new Error(`Could not list connections: ${error.message}`);
-    connectionIds = (data ?? []).map((r) => r.id as string);
+    connectionIds = (data ?? []).filter((r) => isProviderEnabled(r.provider as string)).map((r) => r.id as string);
     if (connectionIds.length === 0) throw new Error('No active finance connection to backfill');
   }
 
@@ -280,6 +282,7 @@ export async function createRefreshJob(params: {
 }): Promise<FinanceJobRow> {
   const conn = await getConnection(params.connectionId, params.merchantId);
   if (!conn) throw new Error('Finance connection not found');
+  if (!isProviderEnabled(conn.provider)) throw new ProviderDisabledError(conn.provider);
   const days = Math.min(Math.max(Math.floor(params.days ?? DEFAULT_SYNC_DAYS), 1), 89);
   const end = new Date();
   const start = new Date(end.getTime() - days * 86_400_000);
@@ -430,6 +433,10 @@ async function runSyncJob(initial: FinanceJobRow): Promise<void> {
       });
     } catch (err) {
       if (err instanceof LeaseLostError) throw err;
+      if (err instanceof ProviderDisabledError) {
+        await releaseWithStatus(job, 'cancelled', { error_code: err.code, error_message: err.message, progress });
+        return;
+      }
       if (isVaultError(err)) {
         // Locked (or no vault yet): a status, not an error loop. The job ends
         // here; the next scheduled sync after the merchant unlocks picks up.
@@ -476,7 +483,11 @@ async function runSyncJob(initial: FinanceJobRow): Promise<void> {
     }
 
     progress.windowsDone.push(index);
-    if (result.status === 'partial') progress.windowsPartial.push(index);
+    if (result.status === 'partial') {
+      progress.windowsPartial.push(index);
+      // Kept so the connection can say which banks need attention.
+      progress.lastError = result.errors.join('; ').slice(0, 2000) || null;
+    }
     progress.summaries.push({
       index,
       accounts: result.accounts,
@@ -730,7 +741,7 @@ export async function enqueueScheduledSyncs(now: Date = new Date()): Promise<num
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from('finance_connections')
-    .select('id, merchant_id, next_sync_at')
+    .select('id, merchant_id, provider, next_sync_at')
     .not('sync_consent_at', 'is', null)
     .eq('lifecycle_state', 'active')
     .eq('is_active', true)
@@ -741,6 +752,15 @@ export async function enqueueScheduledSyncs(now: Date = new Date()): Promise<num
   let created = 0;
   const interval = scheduledSyncIntervalMs();
   for (const row of data ?? []) {
+    // A provider switched off here: no job, no "locked" or error stamp. The
+    // slot moves on so these rows cannot fill the batch.
+    if (!isProviderEnabled(row.provider as string)) {
+      await supabase
+        .from('finance_connections')
+        .update({ next_sync_at: new Date(now.getTime() + interval).toISOString() })
+        .eq('id', row.id as string);
+      continue;
+    }
     // Credentials are sealed to the merchant's vault: no unlock, no sync.
     // Push the slot forward and show "locked" instead of queueing a job that
     // can only fail.

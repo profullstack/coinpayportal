@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePlaidLink } from './usePlaidLink';
+import FeedStatus, { describeSync } from './FeedStatus';
 import ReportsAndStatements from './ReportsAndStatements';
 import DueSoonSection from './DueSoonSection';
 import OfxStatements from './OfxStatements';
@@ -79,6 +80,7 @@ type Connection = {
   label: string | null;
   is_active: boolean;
   lifecycle_state?: string;
+  provider_enabled?: boolean;
   sync_consent_at?: string | null;
   next_sync_at?: string | null;
   last_synced_at: string | null;
@@ -248,16 +250,11 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
       const data = await res.json();
 
       if (!res.ok) {
+        // Reload first: it refreshes the feed lines, and it clears the banner.
+        await loadOverview();
         setError(data.error || 'Sync failed.');
         return;
       }
-
-      const t = data.totals ?? { accounts: 0, transactionsNew: 0 };
-      setNotice(
-        `Synced ${t.accounts} account${t.accounts === 1 ? '' : 's'} · ${t.transactionsNew} new transaction${
-          t.transactionsNew === 1 ? '' : 's'
-        }${data.status === 'partial' ? ' · some institutions reported errors' : ''}`,
-      );
 
       // Advisories are informational, so they are shown separately from the
       // error banner rather than dressed up as a failure.
@@ -268,6 +265,10 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
 
       await loadOverview();
       await loadTransactions();
+      // After the reload, which clears the error banner.
+      const outcome = describeSync(data, connections);
+      setNotice(outcome.notice);
+      setError(outcome.error);
     } catch {
       setError('Network error during sync.');
     } finally {
@@ -378,7 +379,6 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
     );
   }
 
-  const connection = connections.find((item) => item.provider !== 'ofx') ?? null;
   const hasData = (summary?.accountCount ?? 0) > 0;
 
   return (
@@ -430,31 +430,15 @@ export default function FinancesContent({ focus = null }: { focus?: 'reports' | 
         void loadTransactions();
       }} />
 
-      {connection && (
-        <p className="text-xs text-gray-500 mb-6">
-          Last synced {formatRelative(connection.last_synced_at)}
-          {connection.last_sync_status === 'error' && (
-            <span className="text-red-400"> · last sync failed: {connection.last_sync_error}</span>
-          )}
-          {connection.last_sync_status === 'partial' && (
-            <span className="text-amber-400"> · some institutions reported errors</span>
-          )}
-          {connection.last_sync_status === 'locked' && (
-            <span className="text-amber-400">
-              {' '}· sync paused: your bank credentials are sealed.{' '}
-              <Link href="/dashboard/vault" className="underline">Unlock your secrets vault</Link> to resume.
-            </span>
-          )}
-        </p>
-      )}
+      <FeedStatus connections={connections} />
 
       {notice && (
-        <div className="mb-6 rounded border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+        <div className="mb-6 rounded border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300 whitespace-pre-line">
           {notice}
         </div>
       )}
       {error && (
-        <div className="mb-6 rounded border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+        <div className="mb-6 rounded border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300 whitespace-pre-line">
           {error}
         </div>
       )}
