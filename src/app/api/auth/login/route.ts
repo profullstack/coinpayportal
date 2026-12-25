@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { login } from '@/lib/auth/service';
+import { recordLogin } from '@/lib/auth/login-event';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { getClientIp } from '@/lib/web-wallet/client-ip';
 import { z } from 'zod';
@@ -105,6 +106,8 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    if (result.merchant) await recordLogin(supabase, result.merchant.id, 'password');
 
     // Return success response with session cookie (needed for OAuth authorize flow)
     const response = NextResponse.json(

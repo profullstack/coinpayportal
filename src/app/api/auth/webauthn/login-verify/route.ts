@@ -12,6 +12,7 @@ import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { getRpId, getOrigin } from '@/lib/webauthn/config';
 import { consumeChallenge } from '@/lib/webauthn/challenges';
 import { generateToken } from '@/lib/auth/jwt';
+import { recordLogin } from '@/lib/auth/login-event';
 
 function getSupabase() {
   return createClient(
@@ -142,6 +143,7 @@ export async function POST(request: NextRequest) {
     jwtSecret,
     '24h'
   );
+  await recordLogin(supabase, merchant.id, 'passkey');
 
   const response = NextResponse.json({
     success: true,

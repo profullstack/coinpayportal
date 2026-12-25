@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { getClientIp } from '@/lib/web-wallet/client-ip';
 import { generateToken } from '@/lib/auth/jwt';
+import { recordLogin } from '@/lib/auth/login-event';
 import { verifyLogin } from '@/lib/passphrase';
 import { consumeChallenge } from '@/lib/passphrase/server';
 
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
   await supabase.from('passphrase_credentials').update({ last_used_at: new Date().toISOString() }).eq('id', cred.id);
 
   const token = generateToken({ userId: merchant.id, email: merchant.email }, jwtSecret, '7d');
+  await recordLogin(supabase, merchant.id, 'passphrase');
   const response = NextResponse.json({
     success: true,
     token,
