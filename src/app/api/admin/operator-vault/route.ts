@@ -9,6 +9,7 @@ import {
   sealEnvMnemonics,
   SYSTEM_MNEMONICS_ROW,
 } from '@/lib/wallets/operator-keys';
+import { auditOperatorVault } from '@/lib/vault/operator-vault-audit';
 import { deriveSolanaFeePayer } from '@/lib/wallets/system-wallet';
 
 /**
@@ -99,6 +100,7 @@ export async function PUT(req: NextRequest) {
   }
   try {
     await rewrapVault('operator', OPERATOR_SUBJECT_ID, body.record, body.data_key ?? '');
+    await auditOperatorVault(req, guard.id, 'passphrase_change');
   } catch (err) {
     return NextResponse.json({ success: false, error: err instanceof Error ? err.message : 'Could not update the vault' }, { status: 400 });
   }

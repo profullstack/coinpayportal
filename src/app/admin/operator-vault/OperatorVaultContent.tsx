@@ -148,9 +148,11 @@ export default function OperatorVaultContent() {
   const onRekey = () =>
     run(async () => {
       checkNew(newPass, newConfirm);
+      // The current passphrase first (the field above): an unlocked vault alone must not be enough.
+      const current = await currentDek();
       const { record, dek, recoveryKey } = await createVault(newPass, 'operator', s!.subject_id);
       try {
-        const out = await post('/api/admin/operator-vault/rekey', { record, data_key: bytesToBase64(dek) });
+        const out = await post('/api/admin/operator-vault/rekey', { record, data_key: bytesToBase64(dek), current_data_key: bytesToBase64(current) });
         setNotice(
           `Re-keyed: ${out.mnemonicBundles} mnemonic bundle, ${out.paymentKeys} deposit keys, ${out.poolKeys} pool keys moved to the new vault` +
             `${out.secondPass ? ` (+${out.secondPass} minted during the re-key)` : ''}. Still unlocked until ${new Date(out.expiresAt).toLocaleString()}. ` +
@@ -158,6 +160,7 @@ export default function OperatorVaultContent() {
         );
       } finally {
         wipe(dek);
+        wipe(current);
       }
       setShownRecovery(recoveryKey);
       setNewPass('');
@@ -280,13 +283,13 @@ export default function OperatorVaultContent() {
                   <p className="text-xs text-gray-400">
                     Use this if the passphrase may have leaked. A changed passphrase alone keeps the same keys; this makes a
                     brand-new vault (new key pair, new data key, new recovery key) and moves every sealed secret to it. The old
-                    passphrase can still restore from the backup below until you drop it.
+                    passphrase can still restore from the backup below until you drop it. Type the current passphrase in the box above first.
                   </p>
                   <input type={kind} className={input} placeholder={`New passphrase (${MIN_PASSPHRASE_LENGTH}+ characters; 5-6 random words)`} value={newPass} onChange={(e) => setNewPass(e.target.value)} autoComplete="new-password" />
                   <input type={kind} className={input} placeholder="Repeat the new passphrase" value={newConfirm} onChange={(e) => setNewConfirm(e.target.value)} autoComplete="new-password" />
                   {eye}
                   {newConfirm && newPass !== newConfirm && <p className="text-sm text-red-400">The two passphrases do not match.</p>}
-                  <button className={button} disabled={busy} onClick={onRekey}>{busy ? 'Re-keying… (do not close this page)' : 'Re-key'}</button>
+                  <button className={button} disabled={busy || !(useRecovery ? recovery : pass)} onClick={onRekey}>{busy ? 'Re-keying… (do not close this page)' : 'Re-key'}</button>
                 </div>
               </>
             ) : (

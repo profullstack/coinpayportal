@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth/admin-guard';
 import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { vaultErrorBody } from '@/lib/vault/vault-service';
 import { unlockOperatorKeys } from '@/lib/wallets/operator-keys';
+import { auditOperatorVault } from '@/lib/vault/operator-vault-audit';
 import { refillAddressPool } from '@/lib/wallets/address-pool';
 import { deriveSystemPaymentAddress } from '@/lib/wallets/system-wallet';
 
@@ -29,12 +30,14 @@ export async function POST(req: NextRequest) {
   try {
     const { expiresAt, names } = await unlockOperatorKeys(body.data_key ?? '', ttlMs);
     console.log(`[operator-vault] unlocked by admin ${guard.id} until ${expiresAt}`);
+    await auditOperatorVault(req, guard.id, 'unlock');
     // Top the pool up in the background; never blocks the unlock.
     void refillAddressPool(getSupabaseAdmin(), (c, i) => deriveSystemPaymentAddress(c, i))
       .then((added) => console.log('[operator-vault] address pool refilled', JSON.stringify(added)))
       .catch((err) => console.error('[operator-vault] pool refill failed', err instanceof Error ? err.message : err));
     return NextResponse.json({ success: true, unlocked: true, expiresAt, names });
   } catch (err) {
+    await auditOperatorVault(req, guard.id, 'unlock_refused');
     const v = vaultErrorBody(err);
     if (v) return NextResponse.json(v.body, { status: v.status });
     const message = err instanceof Error && /Wrong key|data_key|sealed|retired/i.test(err.message) ? err.message : 'Could not unlock';

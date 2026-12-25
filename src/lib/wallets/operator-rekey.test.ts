@@ -103,20 +103,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+/** The live vault's data key, from its passphrase: what the browser sends to prove the CURRENT passphrase. */
+async function currentKey(pass = OLD): Promise<string> {
+  const live = db.tables.secret_vaults.find((r) => r.subject_id === ID).record;
+  return sv.bytesToBase64(await sv.unwrapDek(live, pass, 'operator', ID));
+}
+
 describe('operator vault re-key', () => {
   it('needs the current vault unlocked', async () => {
     const { record } = await sv.createVault(OLD, 'operator', ID);
     await svc.createVault('operator', ID, record);
     await ok.sealEnvMnemonics();
     const next = await sv.createVault(NEW, 'operator', ID);
-    await expect(ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek))).rejects.toThrow(/Unlock/);
+    await expect(ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek), await currentKey())).rejects.toThrow(/Unlock/);
   });
 
   it('moves every secret to the new vault, keeps the unlock, and the old passphrase no longer opens live data', async () => {
     const { oldRecord } = await liveVaultWithSecrets();
     const before = unlockStatus('operator', ID).expiresAt;
     const next = await sv.createVault(NEW, 'operator', ID);
-    const out = await ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek));
+    const out = await ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek), await currentKey());
 
     expect(out).toMatchObject({ mnemonicBundles: 1, paymentKeys: 3, poolKeys: 1, written: 5, secondPass: 0 });
     expect(out.retiredVault).toMatch(/^coinpay:retired:/);
@@ -142,10 +148,19 @@ describe('operator vault re-key', () => {
     expect(ok.readSystemMnemonicVar('SYSTEM_MNEMONIC_ETH')).toBe(PHRASE);
   });
 
+  it('an unlocked vault is not enough: without the current passphrase nothing changes', async () => {
+    await liveVaultWithSecrets();
+    const next = await sv.createVault(NEW, 'operator', ID);
+    const snapshot = JSON.stringify(db.tables);
+    const newKey = sv.bytesToBase64(next.dek);
+    for (const wrong of ['', newKey]) await expect(ok.rekeyOperatorVault(next.record, newKey, wrong)).rejects.toThrow();
+    expect(JSON.stringify(db.tables)).toBe(snapshot);
+  });
+
   it('refuses to reuse the current key pair', async () => {
     const { oldRecord } = await liveVaultWithSecrets();
     const dek = await sv.unwrapDek(oldRecord, OLD, 'operator', ID);
-    await expect(ok.rekeyOperatorVault(oldRecord, sv.bytesToBase64(dek))).rejects.toThrow(/new key pair/);
+    await expect(ok.rekeyOperatorVault(oldRecord, sv.bytesToBase64(dek), sv.bytesToBase64(dek))).rejects.toThrow(/new key pair/);
   });
 
   it('changes nothing when a value does not open with the current key', async () => {
@@ -158,14 +173,14 @@ describe('operator vault re-key', () => {
     });
     const snapshot = JSON.stringify(db.tables);
     const next = await sv.createVault(NEW, 'operator', ID);
-    await expect(ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek))).rejects.toThrow(/did not open.*nothing was changed/);
+    await expect(ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek), await currentKey())).rejects.toThrow(/did not open.*nothing was changed/);
     expect(JSON.stringify(db.tables)).toBe(snapshot);
   });
 
   it('restores everything with the OLD passphrase, then a drop removes that path', async () => {
     const { oldRecord } = await liveVaultWithSecrets();
     const next = await sv.createVault(NEW, 'operator', ID);
-    const { retiredVault } = await ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek));
+    const { retiredVault } = await ok.rekeyOperatorVault(next.record, sv.bytesToBase64(next.dek), await currentKey());
 
     // Locked out of the new vault: restore with the old passphrase.
     const oldDek = await sv.unwrapDek(oldRecord, OLD, 'operator', ID);
