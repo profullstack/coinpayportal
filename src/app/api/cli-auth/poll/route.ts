@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { generateToken } from '@/lib/auth/jwt';
+import { recordLogin } from '@/lib/auth/login-event';
 import { getJwtSecret } from '@/lib/secrets';
 import { checkRateLimitAsync } from '@/lib/web-wallet/rate-limit';
 import { getClientIp } from '@/lib/web-wallet/client-ip';
@@ -86,6 +87,7 @@ export async function POST(request: NextRequest) {
 
     // Same session token a password login yields (verifySession checks userId).
     const token = generateToken({ userId: merchant.id, email: merchant.email }, getJwtSecret(), '7d');
+    await recordLogin(supabase, merchant.id, 'cli');
     return NextResponse.json({ status: 'complete', token });
   } catch {
     return NextResponse.json({ error: 'server_error' }, { status: 500 });
