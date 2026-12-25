@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import { requireAuth } from '@/lib/auth/client';
 import { AskYourData } from '@/components/ask/AskYourData';
 import { institutionKey, statementPage } from '@/lib/finances/statement-pages';
-import { formatMoney, formatCompact, formatDate, formatRelative, percentOf } from '@/lib/finances/format';
+import { formatMoney, formatCompact, formatDate, percentOf } from '@/lib/finances/format';
 import { ACCOUNT_KINDS, categoryLabel, type AccountKind } from '@/lib/finances/classify';
 
 /**
