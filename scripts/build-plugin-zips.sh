@@ -13,7 +13,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
-VERSION="${COINPAY_PLUGIN_VERSION:-0.6.12}"
+VERSION="${COINPAY_PLUGIN_VERSION:-0.6.13}"
 
 "${ROOT_DIR}/scripts/sync-plugin-sdk.sh"
 

@@ -4,7 +4,7 @@ Tags: woocommerce, payments, bitcoin, cryptocurrency, stripe, credit-card, usdc,
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 0.6.12
+Stable tag: 0.6.13
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -81,6 +81,11 @@ Yes. The plugin declares compatibility with WooCommerce's High-Performance Order
 5. Order admin view shows CoinPay payment ID and webhook-driven status updates.
 
 == Changelog ==
+
+= 0.6.13 =
+* Security: a webhook now settles an order only when its payment id matches the CoinPay payment the store created for that order at checkout. Previously a buyer could create a small payment carrying an expensive order's id and key, and its signed webhook marked that order paid in full.
+* Security: a paid USD order whose webhook amount is below the order total is put on hold for review instead of completed.
+* The webhook no longer overwrites the order's stored payment id.
 
 = 0.1.0 =
 * Initial release.
