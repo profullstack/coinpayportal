@@ -775,7 +775,7 @@ export async function runFinancesCommand(subcommand, args, flags, ctx) {
           });
           emit(
             data,
-            [`${data.unreviewed} row(s) awaiting review${data.modelEnabled ? '' : ' (model pass off: no ANTHROPIC_API_KEY on the server)'}`]
+            [`${data.unreviewed} row(s) awaiting review${data.modelEnabled ? '' : ' (model pass off: no C0MPUTE_API_KEY on the server)'}`]
               .concat(data.rows.map((r) => `${r.id}  ${(r.posted || '').slice(0, 10)}  ${r.amount} ${r.currency}  ${(r.payee || r.description || '').slice(0, 40).padEnd(40)}  ${r.category || '-'} / ${r.taxCategoryLabel} / ${r.scope}  [${r.suggestion ? r.suggestion.by : r.categorySource} ${Math.round(((r.categoryConfidence ?? (r.suggestion && r.suggestion.confidence) ?? 0)) * 100)}%]`))
               .join('\n'),
           );
@@ -804,7 +804,7 @@ export async function runFinancesCommand(subcommand, args, flags, ctx) {
         }
         if (action === 'categorize') {
           const data = await api.categorizeBooks(client, { useModel: flags['no-model'] ? false : true, onlyUncategorized: flags['only-uncategorized'] === true });
-          progress(`Queued ${describeJob(data.job)}${data.modelEnabled ? '' : ' (model pass off: no ANTHROPIC_API_KEY on the server)'}`);
+          progress(`Queued ${describeJob(data.job)}${data.modelEnabled ? '' : ' (model pass off: no C0MPUTE_API_KEY on the server)'}`);
           let job = data.job;
           if (flags.wait) job = await api.waitForFinanceJob(client, job.id, { onProgress: (j) => progress(describeJob(j)) });
           const r = job.result || {};

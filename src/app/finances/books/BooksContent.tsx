@@ -528,7 +528,7 @@ export default function BooksContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(readError(data, 'Could not start categorisation'));
       setJob(data.job);
-      setNotice(data.modelEnabled ? 'Auto-categorisation started (rules, heuristics, then the model).' : 'Auto-categorisation started with rules and heuristics. Set ANTHROPIC_API_KEY on the server to add the model pass.');
+      setNotice(data.modelEnabled ? 'Auto-categorisation started (rules, heuristics, then the model).' : 'Auto-categorisation started with rules and heuristics. Set C0MPUTE_API_KEY on the server to add the model pass.');
     } catch (err) {
       setCategorizing(false);
       setError(err instanceof Error ? err.message : 'Could not start categorisation');
