@@ -19,7 +19,7 @@ export interface CreatePaymentParams {
   amount: number;
   /** Fiat currency code (default: `'USD'`) */
   currency?: string;
-  /** Blockchain code: `BTC`, `ETH`, `SOL`, `POL`, `BCH`, `USDC_ETH`, `USDC_POL`, `USDC_SOL`, `NANO` */
+  /** Blockchain code: `BTC`, `ETH`, `SOL`, `POL`, `BCH`, `USDC_ETH`, `USDC_POL`, `USDC_SOL`, `NANO`, `AKT` */
   blockchain: string;
   /** Payment description shown to the customer */
   description?: string;
@@ -132,6 +132,8 @@ export declare const Blockchain: {
   readonly USDC_SOL: 'USDC_SOL';
   /** Nano (XNO): feeless, 30 decimals; payments are pocketed automatically */
   readonly NANO: 'NANO';
+  /** Akash (AKT): Cosmos, 6 decimals */
+  readonly AKT: 'AKT';
 };
 
 /**

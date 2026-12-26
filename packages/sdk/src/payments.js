@@ -161,6 +161,8 @@ export const Blockchain = {
   USDC_SOL: 'USDC_SOL',
   /** Nano (XNO): feeless, 30 decimals; payments are pocketed automatically */
   NANO: 'NANO',
+  /** Akash (AKT): Cosmos, 6 decimals; merchant payout and fee settle in one tx */
+  AKT: 'AKT',
 };
 
 /**
