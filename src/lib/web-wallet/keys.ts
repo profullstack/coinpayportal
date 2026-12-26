@@ -30,6 +30,7 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import type { WalletChain } from './identity';
 import { deriveNanoKeyPair, bytesToHex as nanoBytesToHex } from '@/lib/nano';
+import { akashAddressFromPublicKey } from '@/lib/akash';
 
 // ──────────────────────────────────────────────
 // Types
@@ -73,6 +74,7 @@ export const DERIVABLE_CHAINS = [
   'BNB',
   'LN',
   'NANO',
+  'AKT',
   // USDC tokens (same address as parent chain)
   'USDC_ETH',
   'USDC_POL',
@@ -101,6 +103,7 @@ export const DERIVABLE_CHAIN_INFO: Record<DerivableChain, { name: string; symbol
   BNB: { name: 'BNB Smart Chain', symbol: 'BNB' },
   LN: { name: 'Lightning Network', symbol: 'LN' },
   NANO: { name: 'Nano', symbol: 'XNO' },
+  AKT: { name: 'Akash', symbol: 'AKT' },
   USDC_ETH: { name: 'USDC (Ethereum)', symbol: 'USDC' },
   USDC_POL: { name: 'USDC (Polygon)', symbol: 'USDC' },
   USDC_SOL: { name: 'USDC (Solana)', symbol: 'USDC' },
@@ -249,6 +252,8 @@ export async function deriveKeyForChain(
       return deriveLN(seed, index);
     case 'NANO':
       return deriveNANO(seed, index);
+    case 'AKT':
+      return deriveAKT(seed, index);
     default:
       throw new Error(`Unsupported chain: ${chain}`);
   }
@@ -485,6 +490,22 @@ function deriveNANO(seed: Uint8Array, index: number): DerivedKey {
     publicKey: nanoBytesToHex(kp.publicKey).toLowerCase(),
     privateKey: nanoBytesToHex(kp.privateKey).toLowerCase(),
     derivationPath: kp.path,
+    index,
+  };
+}
+
+/** Derive an Akash account: secp256k1 at the Cosmos path m/44'/118'/0'/0/index, like Keplr and Leap. */
+function deriveAKT(seed: Uint8Array, index: number): DerivedKey {
+  const path = `m/44'/118'/0'/0/${index}`;
+  const child = HDKey.fromMasterSeed(seed).derive(path);
+  if (!child.privateKey) throw new Error('Failed to derive AKT key');
+  const publicKey = secp256k1.getPublicKey(child.privateKey, true);
+  return {
+    chain: 'AKT',
+    address: akashAddressFromPublicKey(publicKey),
+    publicKey: Buffer.from(publicKey).toString('hex'),
+    privateKey: Buffer.from(child.privateKey).toString('hex'),
+    derivationPath: path,
     index,
   };
 }

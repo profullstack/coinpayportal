@@ -10,6 +10,7 @@ import type { WalletChain } from './identity';
 import { isValidChain } from './identity';
 import { checkTransactionAllowed } from './settings';
 import { evmRpcCall } from './evm-rpc';
+import { AKASH_EXPLORER_TX, akashSignedTxMatches, akashTxProblem, broadcastAkashTx, type AkashUnsignedTx } from '@/lib/akash';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bindNanoSignedTx, verifyNanoChain, NANO_EXPLORER_BLOCK, type NanoUnsignedTx } from './nano';
 import { createNanoRpc, publishNanoBlock, type NanoRpcCall, type NanoStateBlock } from '@/lib/nano';
@@ -60,6 +61,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDT_POL: 'https://polygonscan.com/tx/',
   USDT_SOL: 'https://explorer.solana.com/tx/',
   NANO: NANO_EXPLORER_BLOCK,
+  AKT: AKASH_EXPLORER_TX,
 };
 
 // ──────────────────────────────────────────────
@@ -525,6 +527,19 @@ export function __setNanoBroadcastRpc(rpc: NanoRpcCall | undefined): void {
   nanoBroadcastRpc = rpc;
 }
 
+/** AKT binding: the signed bytes must be exactly the transfer that was prepared, for the recorded recipient and amount. */
+function verifyAkashBinding(
+  signedTx: string,
+  metadata: Record<string, any> | null | undefined,
+  row: { from_address: string | null; to_address: string | null },
+): { verified: boolean; reason?: string; mismatch?: boolean } {
+  const tx = metadata?.unsigned_tx as AkashUnsignedTx | undefined;
+  if (!tx || tx.type !== 'akash' || !row.from_address || !row.to_address) return { verified: false, mismatch: true, reason: 'no prepared Akash transfer on the row' };
+  const problem = akashTxProblem(tx, { from: row.from_address, to: row.to_address, amountUakt: BigInt(tx.amount_uakt) });
+  if (problem) return { verified: false, mismatch: true, reason: `prepared transfer ${problem}` };
+  return akashSignedTxMatches(signedTx, tx) ? { verified: true } : { verified: false, mismatch: true, reason: 'signed transfer differs from the prepared one' };
+}
+
 async function verifySignedTxBinding(
   chain: string,
   signedTx: string,
@@ -675,6 +690,8 @@ export async function broadcastTransaction(
   const nanoReceiveOnly = chain === 'NANO' && txRecord.metadata?.nano_receive_only === true;
   const binding = nanoBinding
     ? { verified: nanoBinding.verified, reason: nanoBinding.reason, mismatch: nanoBinding.mismatch }
+    : chain === 'AKT'
+    ? verifyAkashBinding(input.signed_tx, txRecord.metadata, txRecord)
     : await verifySignedTxBinding(chain, input.signed_tx, {
         to_address: txRecord.to_address,
         amount: txRecord.amount,
@@ -794,6 +811,10 @@ export async function broadcastTransaction(
       case 'USDC_SOL':
       case 'USDT_SOL':
         txHash = await withRetry(() => broadcastSOL(input.signed_tx, rpc.SOL));
+        break;
+      case 'AKT':
+        // No retry wrapper: a resend after a lost answer is refused as a used sequence and would read as a failure.
+        txHash = await broadcastAkashTx(input.signed_tx);
         break;
       case 'NANO': {
         // No retry wrapper: blocks chain on `previous`, and a retry after a

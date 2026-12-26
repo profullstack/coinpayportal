@@ -14,6 +14,7 @@ import type { WalletChain } from './identity';
 import { getBalance as getLnbitsBalance } from '@/lib/lightning/lnbits';
 import { getSoChainBalance, satoshisToCoins } from '@/lib/blockchain/sochain';
 import { fetchNanoBalance } from './nano';
+import { getAkashBalance, uaktToAkt } from '@/lib/akash';
 
 /** Truncate an address for safe logging */
 function truncAddr(addr: string): string {
@@ -435,6 +436,8 @@ export async function fetchBalance(address: string, chain: WalletChain): Promise
       // Confirmed balance + confirmed receivable: receivable funds are
       // spendable because prepare-tx pockets them before any send.
       return fetchNanoBalance(address);
+    case 'AKT':
+      return uaktToAkt(await getAkashBalance(address));
 
     // USDC variants
     case 'USDC_ETH':

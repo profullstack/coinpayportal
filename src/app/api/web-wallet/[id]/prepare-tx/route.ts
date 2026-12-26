@@ -119,7 +119,7 @@ export async function POST(
     if (!result.success) {
       if (
         result.code === 'INVALID_CHAIN' || result.code === 'INVALID_ADDRESS' || result.code === 'INVALID_AMOUNT' ||
-        (chain === 'NANO' && (result.code === 'INSUFFICIENT_BALANCE' || result.code === 'NOTHING_TO_RECEIVE'))
+        ((chain === 'NANO' || chain === 'AKT') && (result.code === 'INSUFFICIENT_BALANCE' || result.code === 'NOTHING_TO_RECEIVE'))
       ) {
         return WalletErrors.badRequest(result.code, result.error);
       }

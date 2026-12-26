@@ -24,6 +24,7 @@ import {
   type PrepareNanoDeps,
 } from './nano';
 import { rawToXno } from '@/lib/nano';
+import { AkashPrepareError, parseAkt, prepareAkashTx, type AkashUnsignedTx } from '@/lib/akash';
 
 /** Truncate an address for safe logging */
 function truncAddr(addr: string): string {
@@ -68,7 +69,8 @@ export type UnsignedTransactionData =
   | EVMUnsignedTx
   | BTCUnsignedTx
   | SOLUnsignedTx
-  | NanoUnsignedTx;
+  | NanoUnsignedTx
+  | AkashUnsignedTx;
 
 export type { NanoUnsignedTx } from './nano';
 
@@ -598,6 +600,9 @@ export async function prepareTransaction(
   if (isNaN(amount) || amount <= 0) {
     return { success: false, error: 'Invalid amount', code: 'INVALID_AMOUNT' };
   }
+  if (chain === 'AKT' && parseAkt(input.amount) === null) {
+    return { success: false, error: 'AKT amounts can have at most 6 decimals', code: 'INVALID_AMOUNT' };
+  }
 
   // Verify from_address belongs to this wallet
   // Filter by chain too — EVM addresses can be shared across ETH/POL/USDC_* chains
@@ -670,10 +675,14 @@ export async function prepareTransaction(
           input.from_address, input.to_address, input.amount, chain, rpc.SOL
         );
         break;
+      case 'AKT':
+        unsignedTx = await prepareAkashTx(input.from_address, input.to_address, input.amount);
+        break;
       default:
         return { success: false, error: `Unsupported chain: ${chain}`, code: 'UNSUPPORTED_CHAIN' };
     }
   } catch (err: any) {
+    if (err instanceof AkashPrepareError) return { success: false, error: err.message, code: err.code };
     console.error(`[PrepareTx] Failed for ${chain}: ${err.message}`);
     return { success: false, error: err.message, code: 'PREPARE_FAILED' };
   }

@@ -137,7 +137,7 @@ function DashboardView() {
       setTotalUsd(balanceData.totalUsd);
       const CHAIN_ORDER: Record<string, number> = {
         BTC: 0, LN: 1, ETH: 2, SOL: 3, POL: 4, BCH: 5,
-        DOGE: 6, XRP: 7, ADA: 8, BNB: 9, NANO: 10,
+        DOGE: 6, XRP: 7, ADA: 8, BNB: 9, NANO: 10, AKT: 10.5,
         USDT_ETH: 11, USDT_POL: 12, USDT_SOL: 13,
         USDC_ETH: 14, USDC_POL: 15, USDC_SOL: 16,
       };
@@ -222,7 +222,7 @@ function DashboardView() {
     try {
       const walletChains = chains.length > 0 ? chains : [
         'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-        'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
+        'DOGE', 'XRP', 'ADA', 'BNB', 'NANO', 'AKT',
         'USDT_ETH', 'USDT_POL', 'USDT_SOL',
         'USDC_ETH', 'USDC_POL', 'USDC_SOL',
         'LN',

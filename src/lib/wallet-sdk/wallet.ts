@@ -84,7 +84,7 @@ export class Wallet {
     const client = new WalletAPIClient(options);
     const chains: WalletChain[] = options.chains || [
       'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
+      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO', 'AKT',
       'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
       'USDT_ETH', 'USDT_POL', 'USDT_SOL',
     ];
@@ -169,7 +169,7 @@ export class Wallet {
     // Default to all derivable chains
     const chains: WalletChain[] = options.chains || [
       'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
+      'DOGE', 'XRP', 'ADA', 'BNB', 'NANO', 'AKT',
       'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
       'USDT_ETH', 'USDT_POL', 'USDT_SOL',
     ];
@@ -428,7 +428,7 @@ export class Wallet {
         // Fallback to hardcoded list if API fails
         supportedChains = [
           'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-          'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
+          'DOGE', 'XRP', 'ADA', 'BNB', 'NANO', 'AKT',
           'USDC_ETH', 'USDC_POL', 'USDC_SOL',
           'USDT_ETH', 'USDT_POL', 'USDT_SOL',
         ];

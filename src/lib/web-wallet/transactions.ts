@@ -5,6 +5,7 @@
  * manages the wallet_transactions table.
  */
 
+import { getAkashHistory, uaktToAkt } from '@/lib/akash';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WalletChain } from './identity';
 import { listPayments as listLnbitsPayments } from '@/lib/lightning/lnbits';
@@ -69,6 +70,7 @@ const REQUIRED_CONFIRMATIONS: Record<string, number> = {
   USDC_POL: 128,
   USDC_SOL: 32,
   NANO: 1,
+  AKT: 1,
 };
 
 // ──────────────────────────────────────────────
@@ -373,6 +375,20 @@ async function scanADATransactions(address: string): Promise<RawTransaction[]> {
   return results;
 }
 
+async function scanAKTTransactions(address: string): Promise<RawTransaction[]> {
+  return (await getAkashHistory(address)).map((t) => ({
+    tx_hash: t.txHash,
+    from_address: t.from,
+    to_address: t.to,
+    amount: uaktToAkt(t.amountUakt),
+    fee_amount: uaktToAkt(t.feeUakt),
+    block_number: t.height || undefined,
+    block_timestamp: t.timestamp,
+    confirmations: 1,
+    status: 'confirmed',
+  }));
+}
+
 /**
  * Nano: confirmed sends/receives plus receivables as pending incoming.
  * Incoming rows are keyed by the sender's send block hash (see ./nano.ts).
@@ -427,6 +443,8 @@ export async function scanTransactions(
       return scanADATransactions(address);
     case 'NANO':
       return scanNANOTransactions(address);
+    case 'AKT':
+      return scanAKTTransactions(address);
     default:
       return [];
   }
