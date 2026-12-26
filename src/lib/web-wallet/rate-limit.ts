@@ -58,6 +58,7 @@ export const RATE_LIMITS: Record<string, RateLimitConfig> = {
   // Web wallet endpoints
   'wallet_creation': { limit: 10, windowSeconds: 3600 },       // 10/hour per IP
   'escrow_creation': { limit: 5, windowSeconds: 3600 },       // 5/hour per IP
+  'escrow_creation_business': { limit: 300, windowSeconds: 3600 }, // 300/hour per business API key
   'auth_challenge': { limit: 30, windowSeconds: 60 },         // 30/min (wallet switches trigger auth)
   'auth_verify': { limit: 30, windowSeconds: 60 },            // 30/min (wallet switches trigger auth)
   'balance_query': { limit: 60, windowSeconds: 60 },          // 60/min

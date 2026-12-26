@@ -29,15 +29,16 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = getSupabase();
 
-    // Rate limit by IP
+    // Which limit applies depends on who is asking, so it is checked as soon as
+    // that is known. A business API key gets its own allowance: a marketplace
+    // opens every buyer's escrow from one server, and a per-IP limit let the
+    // whole site take five orders an hour. Everyone else is limited by IP,
+    // failed logins included.
     const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const rateCheck = await checkRateLimitAsync(clientIp, 'escrow_creation');
-    if (!rateCheck.allowed) {
-      return NextResponse.json(
-        { error: 'Rate limit exceeded. Try again later.' },
-        { status: 429 }
-      );
-    }
+    const overLimit = async (key: string, category: string) =>
+      (await checkRateLimitAsync(key, category)).allowed
+        ? null
+        : NextResponse.json({ error: 'Rate limit exceeded. Try again later.' }, { status: 429 });
 
     // Authentication required for escrow creation — check before parsing body
     let isPaidTier = false;
@@ -47,6 +48,8 @@ export async function POST(request: NextRequest) {
     const apiKeyHeader = request.headers.get('x-api-key');
 
     if (!authHeader && !apiKeyHeader) {
+      const limited = await overLimit(clientIp, 'escrow_creation');
+      if (limited) return limited;
       return NextResponse.json(
         { error: 'Authentication required. Provide Authorization header or X-API-Key.' },
         { status: 401 }
@@ -57,6 +60,8 @@ export async function POST(request: NextRequest) {
     try {
       const authResult = await authenticateRequest(supabase, authHeader || apiKeyHeader);
       if (!authResult.success) {
+        const limited = await overLimit(clientIp, 'escrow_creation');
+        if (limited) return limited;
         return NextResponse.json(
           { error: 'Invalid or expired authentication' },
           { status: 401 }
@@ -69,6 +74,12 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    const limited =
+      authContext && !isMerchantAuth(authContext) && authContext.businessId
+        ? await overLimit(authContext.businessId, 'escrow_creation_business')
+        : await overLimit(clientIp, 'escrow_creation');
+    if (limited) return limited;
 
     // Creating an escrow takes customer money into custody: a read-only key
     // (payments:read, wallet:read) may not.
