@@ -20,7 +20,8 @@ function wc_get_orders($q){ foreach($GLOBALS['orders'] as $o) if(($o->meta['_coi
 function wc_get_order($id){ return $GLOBALS['orders'][$id]??false; }
 function wc_get_order_id_by_order_key($k){ foreach($GLOBALS['orders'] as $o) if($o->key===$k) return $o->id; return 0; }
 $base=dirname(__DIR__);
-require "$base/lib/CoinPay/Webhook.php"; require "$base/lib/CoinPay/StatusMap.php";
+require __DIR__ . '/../lib/CoinPay/Webhook.php';
+require __DIR__ . '/../lib/CoinPay/StatusMap.php';
 // patch php://input: handler reads file_get_contents('php://input'); rewrite source to read global
 $src=file_get_contents("$base/includes/class-coinpay-webhook-handler.php");
 $src=str_replace("file_get_contents('php://input')","\$GLOBALS['input']",$src);
