@@ -524,6 +524,7 @@ describe('Wallet Service', () => {
         'DOGE',
         'POL',
         'NANO',
+        'AKT',
       ]);
     });
 

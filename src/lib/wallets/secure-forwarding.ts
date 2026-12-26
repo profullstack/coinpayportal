@@ -50,6 +50,7 @@ import { OperatorKeysLockedError, openPaymentAddressKey } from './operator-keys'
 import { forwardTronUsdtSplit } from '../tron/forward';
 import { forwardNanoSplit } from '../payments/nano-forwarding';
 import { createNanoRpc } from '../nano';
+import { forwardAkashSplit } from '../payments/akash-forwarding';
 import { checkBalance as checkAddressBalance } from '@/app/api/cron/monitor-payments/balance-checkers';
 
 const EVM_TOKEN_CONFIG = {
@@ -958,6 +959,18 @@ export async function forwardPaymentSecurely(
         merchantTxHash = nanoTx.merchantTxHash;
         platformTxHash = nanoTx.platformTxHash;
         console.log(`[SECURE] Forwarded NANO payment ${paymentId}: merchant=${merchantTxHash}, platform=${platformTxHash}`);
+      } else if (addressData.cryptocurrency === 'AKT') {
+        // Akash: merchant share and platform fee in one transaction (two bank
+        // sends), so both settle together and the one network fee is paid once.
+        const aktTx = await forwardAkashSplit(
+          sensitiveData.privateKey,
+          addressData.merchant_wallet,
+          addressData.commission_wallet,
+          feePercentage
+        );
+        merchantTxHash = aktTx.txHash;
+        platformTxHash = aktTx.txHash;
+        console.log(`[SECURE] Forwarded AKT payment ${paymentId}: ${merchantTxHash} (merchant ${aktTx.merchantUakt} + fee ${aktTx.feeUakt} uakt)`);
       } else if (provider.sendTransaction) {
         // Use split transaction for all providers that support it
         // This is more efficient and handles fee deduction properly

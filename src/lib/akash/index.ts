@@ -102,17 +102,64 @@ const field = (no: number, v: Uint8Array | string): Uint8Array => {
 const uint = (no: number, v: bigint): Uint8Array => (v === 0n ? new Uint8Array() : concat(varint(BigInt(no << 3)), varint(v)));
 const coin = (uakt: bigint) => concat(field(1, 'uakt'), field(2, uakt.toString()));
 
-function txParts(tx: AkashUnsignedTx, publicKey: Uint8Array): { body: Uint8Array; authInfo: Uint8Array } {
-  const msg = concat(field(1, tx.from_address), field(2, tx.to_address), field(3, coin(BigInt(tx.amount_uakt))));
-  const body = field(1, concat(field(1, '/cosmos.bank.v1beta1.MsgSend'), field(2, msg)));
+/** One bank payout inside a transaction. */
+export interface AkashSend {
+  to: string;
+  amountUakt: bigint;
+}
+/** Everything a signature covers except the sends themselves. */
+interface AkashMeta {
+  from: string;
+  chainId: string;
+  accountNumber: bigint;
+  sequence: bigint;
+  feeUakt: bigint;
+  gasLimit: bigint;
+}
+
+/** Build the body and authInfo bytes for one or more bank sends from `from`. */
+function buildParts(from: string, sends: AkashSend[], meta: AkashMeta, publicKey: Uint8Array): { body: Uint8Array; authInfo: Uint8Array } {
+  const messages = sends.map((snd) => {
+    const msg = concat(field(1, from), field(2, snd.to), field(3, coin(snd.amountUakt)));
+    return field(1, concat(field(1, '/cosmos.bank.v1beta1.MsgSend'), field(2, msg)));
+  });
+  const body = concat(...messages);
   const pub = concat(field(1, '/cosmos.crypto.secp256k1.PubKey'), field(2, field(1, publicKey)));
   // ModeInfo { single { mode: SIGN_MODE_DIRECT (1) } }
-  const signer = concat(field(1, pub), field(2, field(1, uint(1, 1n))), uint(3, BigInt(tx.sequence)));
-  const authInfo = concat(field(1, signer), field(2, concat(field(1, coin(BigInt(tx.fee_uakt))), uint(2, BigInt(tx.gas_limit)))));
+  const signer = concat(field(1, pub), field(2, field(1, uint(1, 1n))), uint(3, meta.sequence));
+  const authInfo = concat(field(1, signer), field(2, concat(field(1, coin(meta.feeUakt)), uint(2, meta.gasLimit))));
   return { body, authInfo };
 }
-const digest = (tx: AkashUnsignedTx, p: { body: Uint8Array; authInfo: Uint8Array }) =>
-  sha256(concat(field(1, p.body), field(2, p.authInfo), field(3, tx.chain_id), uint(4, BigInt(tx.account_number))));
+const digestOf = (meta: AkashMeta, p: { body: Uint8Array; authInfo: Uint8Array }) =>
+  sha256(concat(field(1, p.body), field(2, p.authInfo), field(3, meta.chainId), uint(4, meta.accountNumber)));
+
+const metaOf = (tx: AkashUnsignedTx): AkashMeta => ({
+  from: tx.from_address,
+  chainId: tx.chain_id,
+  accountNumber: BigInt(tx.account_number),
+  sequence: BigInt(tx.sequence),
+  feeUakt: BigInt(tx.fee_uakt),
+  gasLimit: BigInt(tx.gas_limit),
+});
+const txParts = (tx: AkashUnsignedTx, publicKey: Uint8Array) =>
+  buildParts(tx.from_address, [{ to: tx.to_address, amountUakt: BigInt(tx.amount_uakt) }], metaOf(tx), publicKey);
+const digest = (tx: AkashUnsignedTx, p: { body: Uint8Array; authInfo: Uint8Array }) => digestOf(metaOf(tx), p);
+
+/**
+ * Sign `sends` from one key in a single transaction. Used server-side to
+ * forward a payment (merchant + platform fee) atomically: both payouts settle
+ * together or neither does. Returns the raw transaction, base64.
+ */
+export function signAkashSends(privateKey: Uint8Array, sends: AkashSend[], meta: AkashMeta): string {
+  if (!sends.length) throw new Error('an Akash transaction needs at least one send');
+  const publicKey = secp256k1.getPublicKey(privateKey, true);
+  if (akashAddressFromPublicKey(publicKey) !== meta.from) throw new Error('This key does not own the sending address');
+  const p = buildParts(meta.from, sends, meta, publicKey);
+  const sig = secp256k1.sign(digestOf(meta, p), privateKey, { prehash: false, lowS: true });
+  const raw = sig instanceof Uint8Array ? sig : (sig as unknown as { toCompactRawBytes(): Uint8Array }).toCompactRawBytes();
+  return Buffer.from(concat(field(1, p.body), field(2, p.authInfo), field(3, raw))).toString('base64');
+}
+export type { AkashMeta };
 
 const NUM = /^\d{1,20}$/;
 /** Why a prepared transfer must not be signed or sent, or null when it is exactly what was asked for. */

@@ -106,6 +106,10 @@ export function isPlausibleWalletAddress(address: string, crypto: string): boole
   if (upper === 'NANO') {
     return /^(nano|xrb)_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/i.test(address.trim());
   }
+  // Akash
+  if (upper === 'AKT') {
+    return /^akash1[02-9ac-hj-np-z]{38}$/.test(address.trim());
+  }
   // ADA
   if (upper === 'ADA') {
     return address.length >= 50;

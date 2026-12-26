@@ -24,6 +24,7 @@ export const CRYPTO_NAMES: Record<string, string> = {
   ADA: 'Cardano',
   DOGE: 'Dogecoin',
   NANO: 'Nano (XNO)',
+  AKT: 'Akash (AKT)',
 };
 
 const TOKEN_CHAIN_NAMES: Record<string, string> = {

@@ -18,7 +18,7 @@ export type ResolvedAccount = {
 };
 
 const SUPPORTED_CRYPTOS = new Set([
-  'BTC', 'BCH', 'ETH', 'USDT', 'USDC', 'BNB', 'SOL', 'XRP', 'ADA', 'DOGE', 'POL', 'NANO',
+  'BTC', 'BCH', 'ETH', 'USDT', 'USDC', 'BNB', 'SOL', 'XRP', 'ADA', 'DOGE', 'POL', 'NANO', 'AKT',
 ]);
 
 /**

@@ -18,6 +18,7 @@
  * - Merchants never receive direct payments (all go through system)
  */
 
+import { akashAddressFromPublicKey } from '../akash';
 import { getCardanoSerializationLib } from '@/lib/server/optional-deps';
 import { HDKey } from '@scure/bip32';
 import { generateMnemonic as bip39GenerateMnemonic, mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
@@ -53,7 +54,7 @@ import { claimPoolAddress } from './address-pool';
  */
 export type SystemBlockchain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO' | 'AKT'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC' | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
 
@@ -903,6 +904,18 @@ export async function deriveSystemPaymentAddress(
       const nano = deriveNanoKeyPair(mnemonicToSeedSync(mnemonic), index);
       wallet = { address: nano.address, privateKey: nanoBytesToHex(nano.privateKey).toLowerCase() };
       derivationPath = nano.path;
+      break;
+    }
+    case 'AKT': {
+      // Cosmos secp256k1 m/44'/118'/0'/0/i, bech32 'akash'. Private key 64 hex.
+      derivationPath = `m/44'/118'/0'/0/${index}`;
+      const child = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic)).derive(derivationPath);
+      if (!child.privateKey || !child.publicKey) throw new Error('Failed to derive AKT system key');
+      // @scure/bip32 publicKey is the 33-byte compressed secp256k1 point.
+      wallet = {
+        address: akashAddressFromPublicKey(child.publicKey),
+        privateKey: Buffer.from(child.privateKey).toString('hex'),
+      };
       break;
     }
     default:

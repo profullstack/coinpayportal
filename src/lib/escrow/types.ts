@@ -26,7 +26,7 @@ export type EscrowEventType =
 
 export type EscrowChain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO' | 'AKT'
   | 'USDT' | 'USDC'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL';
 
