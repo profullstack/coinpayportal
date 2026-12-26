@@ -60,6 +60,7 @@
     "@profullstack/throttle": "^0.5.2",
     "@profullstack/webhooks": "0.2.1",
     "@profullstack/x402-gateway": "^0.20.0",
+    "@scure/base": "1.2.6",
     "@scure/bip32": "^1.7.0",
     "@scure/bip39": "^1.6.0",
     "@simplewebauthn/browser": "^14.0.0",

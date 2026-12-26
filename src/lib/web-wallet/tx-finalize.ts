@@ -8,6 +8,7 @@
  */
 
 import { isNanoBlockConfirmed } from './nano';
+import { getAkashTxStatus } from '@/lib/akash';
 
 // ── RPC Endpoints ──
 
@@ -31,6 +32,8 @@ const REQUIRED_CONFIRMATIONS: Record<string, number> = {
   USDC_SOL: 32,
   // Nano blocks are final once cemented (block_info confirmed=true).
   NANO: 1,
+  // Akash blocks are final.
+  AKT: 1,
 };
 
 /**
@@ -285,6 +288,13 @@ async function checkNANO(txHash: string): Promise<TxStatus | null> {
   return { confirmed, confirmations: confirmed ? 1 : 0 };
 }
 
+/** Akash: in a block means final; a non-zero code means the transfer did not happen. */
+async function checkAKT(txHash: string): Promise<TxStatus | null> {
+  const s = await getAkashTxStatus(txHash).catch(() => null);
+  if (!s) return null;
+  return { confirmed: !s.failed, failed: s.failed, confirmations: 1, blockNumber: s.height, blockTimestamp: s.timestamp || undefined };
+}
+
 function checkOnChain(txHash: string, chain: string): Promise<TxStatus | null> {
   switch (chain) {
     case 'BTC': return checkBTC(txHash);
@@ -293,6 +303,7 @@ function checkOnChain(txHash: string, chain: string): Promise<TxStatus | null> {
     case 'POL': case 'USDC_POL': return checkEVM(txHash, chain);
     case 'SOL': case 'USDC_SOL': return checkSOL(txHash);
     case 'NANO': return checkNANO(txHash);
+    case 'AKT': return checkAKT(txHash);
     default: return Promise.resolve(null);
   }
 }

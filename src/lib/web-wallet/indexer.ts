@@ -23,6 +23,7 @@ export const POLL_INTERVALS: Record<string, number> = {
   // Fast chains - poll more frequently
   SOL: 10_000,        // 10 seconds
   USDC_SOL: 10_000,
+  AKT: 15_000,        // ~6 s blocks, final at once
   NANO: 10_000,       // sub-second finality; receivables should show quickly
 
   // Medium chains

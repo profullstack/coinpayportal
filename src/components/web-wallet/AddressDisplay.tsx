@@ -59,6 +59,7 @@ const CHAIN_COLORS: Record<string, string> = {
   ADA: 'bg-blue-600/20 text-blue-400',
   LN: 'bg-yellow-500/20 text-yellow-400',
   NANO: 'bg-sky-500/20 text-sky-400',
+  AKT: 'bg-red-500/20 text-red-400',
 };
 
 export function ChainBadge({ chain }: { chain: string }) {

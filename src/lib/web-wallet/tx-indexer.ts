@@ -9,6 +9,7 @@
  * Each chain function returns a normalized IndexedTransaction list.
  */
 
+import { getAkashHistory, uaktToAkt } from '@/lib/akash';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WalletChain } from './identity';
 import { SOLANA_MAX_TX_VERSION } from '../blockchain/solana-rpc';
@@ -1918,6 +1919,8 @@ export async function fetchOnChainHistory(
       return fetchUSDTSOLHistory(address, rpc.SOL);
     case 'NANO':
       return fetchNANOHistory(address);
+    case 'AKT':
+      return fetchAKTHistory(address);
     default:
       return [];
   }
@@ -1946,6 +1949,23 @@ async function fetchNANOHistory(address: string): Promise<IndexedTransaction[]> 
     timestamp: e.timestamp,
     fee: '0',
     blockNumber: e.height ?? undefined,
+  }));
+}
+
+/** Plain AKT transfers in and out. Akash blocks are final, so every one of them is confirmed. */
+async function fetchAKTHistory(address: string): Promise<IndexedTransaction[]> {
+  return (await getAkashHistory(address)).map((t) => ({
+    txHash: t.txHash,
+    chain: 'AKT' as WalletChain,
+    direction: t.from === address ? 'outgoing' : 'incoming',
+    amount: uaktToAkt(t.amountUakt),
+    fromAddress: t.from,
+    toAddress: t.to,
+    status: 'confirmed',
+    confirmations: 1,
+    timestamp: t.timestamp,
+    fee: t.from === address ? uaktToAkt(t.feeUakt) : '0',
+    blockNumber: t.height || undefined,
   }));
 }
 

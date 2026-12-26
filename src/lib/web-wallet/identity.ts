@@ -5,20 +5,21 @@
  * for the non-custodial web wallet. Server never sees private keys.
  */
 
+import { isValidAkashAddress } from '@/lib/akash';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { isValidNanoAddress, normalizeNanoAddress } from '@/lib/x402/nano';
 
 /** Supported chains for web wallet */
 export type WalletChain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'LN' | 'NANO'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'LN' | 'NANO' | 'AKT'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE'
   | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL';
 
 /** All valid chain values */
 export const VALID_CHAINS: WalletChain[] = [
   'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-  'DOGE', 'XRP', 'ADA', 'BNB', 'LN', 'NANO',
+  'DOGE', 'XRP', 'ADA', 'BNB', 'LN', 'NANO', 'AKT',
   'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
   'USDT_ETH', 'USDT_POL', 'USDT_SOL',
 ];
@@ -36,6 +37,7 @@ export const DERIVATION_PATHS: Record<string, string> = {
   BNB: "m/44'/60'/0'/0",
   LN: "m/535'/0'",
   NANO: "m/44'/165'",
+  AKT: "m/44'/118'/0'/0",
   USDC_ETH: "m/44'/60'/0'/0",
   USDC_POL: "m/44'/60'/0'/0",
   USDC_SOL: "m/44'/501'",
@@ -131,6 +133,9 @@ export function validateAddress(address: string, chain: WalletChain): boolean {
     case 'NANO':
       // nano_ (or legacy xrb_) + 52-char key + 8-char blake2b checksum
       return isValidNanoAddress(normalizeNanoAddress(address));
+    case 'AKT':
+      // akash1 + bech32 checksum over a 20-byte account
+      return isValidAkashAddress(address);
     default:
       return false;
   }
@@ -210,6 +215,8 @@ export function buildDerivationPath(chain: WalletChain, index: number): string {
       return `m/535'/${index}'`;
     case 'NANO':
       return `m/44'/165'/${index}'`;
+    case 'AKT':
+      return `m/44'/118'/0'/0/${index}`;
     default:
       throw new Error(`Unsupported chain: ${chain}`);
   }

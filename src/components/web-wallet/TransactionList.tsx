@@ -30,6 +30,7 @@ const EXPLORER_URLS: Record<string, string> = {
   USDC_POL: 'https://polygonscan.com/tx/',
   USDC_SOL: 'https://explorer.solana.com/tx/',
   NANO: 'https://blocklattice.io/block/',
+  AKT: 'https://www.mintscan.io/akash/tx/',
 };
 
 function getExplorerUrl(chain: string, txHash: string): string | null {

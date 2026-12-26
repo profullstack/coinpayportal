@@ -36,6 +36,7 @@ const KRAKEN_PAIR_MAP: Record<string, string> = {
   // an unknown pair; verified 2026-12-24).
   'NANO': 'NANOUSD',
   'XNO': 'NANOUSD',
+  'AKT': 'AKTUSD',
 };
 
 /**

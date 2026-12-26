@@ -24,6 +24,7 @@ import type {
 } from './prepare-tx';
 import { verifyNanoChain, signNanoChain, parseXno, type NanoUnsignedTx } from './nano';
 import { nanoAddressFromPrivateKey, signNanoBlockHash } from '@/lib/nano';
+import { akashTxProblem, parseAkt, signAkashTx, type AkashUnsignedTx } from '@/lib/akash';
 
 // ──────────────────────────────────────────────
 // Types
@@ -92,12 +93,42 @@ export async function signTransaction(
         return await signSOLTransaction(unsigned_tx, keyBytes);
       case 'nano':
         return signNanoTransaction(unsigned_tx, keyBytes, input.expected);
+      case 'akash':
+        return signAkashTransaction(unsigned_tx, keyBytes, input.expected);
       default:
         throw new Error(`Unsupported transaction type: ${(unsigned_tx as any).type}`);
     }
   } finally {
     // Always clear private key material
     clearBuffer(keyBytes);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Akash
+// ──────────────────────────────────────────────
+
+/**
+ * Sign an Akash transfer. The bytes are built here from the prepared fields,
+ * and only when they pay the recipient and amount the caller typed.
+ */
+function signAkashTransaction(
+  tx: AkashUnsignedTx,
+  privateKey: Buffer,
+  expected: SignTransactionInput['expected']
+): SignTransactionResult {
+  if (!expected || !('to_address' in expected)) {
+    throw new Error('Refusing to sign an Akash transfer without the intended recipient and amount');
+  }
+  const amountUakt = parseAkt(expected.amount);
+  if (amountUakt === null) throw new Error('AKT amounts can have at most 6 decimals');
+  const problem = akashTxProblem(tx, { from: tx.from_address, to: expected.to_address.trim(), amountUakt });
+  if (problem) throw new Error(`Refusing to sign Akash transfer: ${problem}`);
+  const key = new Uint8Array(privateKey);
+  try {
+    return { signed_tx: signAkashTx(tx, key), format: 'base64' };
+  } finally {
+    clearMemory(key);
   }
 }
 

@@ -1,6 +1,7 @@
 import type { UnsignedTransactionData } from '../web-wallet/prepare-tx';
 import { splPaysRecipient } from '../web-wallet/spl';
 import { verifyNanoChain, parseXno } from '../web-wallet/nano';
+import { akashTxProblem, parseAkt } from '@/lib/akash';
 
 /**
  * Check that a server-prepared transaction pays who the caller asked it to.
@@ -80,6 +81,12 @@ export function preparedTxPaysRecipient(
         }
         return false;
       });
+    }
+
+    case 'akash': {
+      const amountUakt = parseAkt(expectedAmount ?? '');
+      if (amountUakt === null || !fromAddress) return false;
+      return akashTxProblem(unsignedTx, { from: fromAddress, to: expectedTo.trim(), amountUakt }) === null;
     }
 
     case 'nano': {

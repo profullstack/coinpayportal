@@ -40,6 +40,7 @@ const EXPLORER_URLS: Record<string, string> = {
   XRP: 'https://xrpscan.com/tx/',
   ADA: 'https://cardanoscan.io/transaction/',
   NANO: 'https://blocklattice.io/block/',
+  AKT: 'https://www.mintscan.io/akash/tx/',
 };
 
 // ── Constants ──
@@ -59,6 +60,7 @@ const CHAIN_NAMES: Record<string, string> = {
   XRP: 'XRP',
   ADA: 'Cardano',
   NANO: 'Nano',
+  AKT: 'Akash',
 };
 
 const CHAIN_SYMBOLS: Record<string, string> = {
@@ -76,6 +78,7 @@ const CHAIN_SYMBOLS: Record<string, string> = {
   XRP: 'XRP',
   ADA: 'ADA',
   NANO: 'XNO',
+  AKT: 'AKT',
 };
 
 const CHAIN_WARNINGS: Record<string, string> = {
@@ -93,6 +96,7 @@ const CHAIN_WARNINGS: Record<string, string> = {
   XRP: 'Only send XRP to this address. Sending other assets will result in permanent loss.',
   ADA: 'Only send ADA to this address. Sending other assets will result in permanent loss.',
   NANO: 'Only send Nano (XNO) to this address. Incoming XNO shows as pending until it is received; sending receives it automatically.',
+  AKT: 'Only send Akash (AKT) on the Akash network to this address, with at most 6 decimals. This wallet cannot add a memo yet, so do not send AKT to an exchange that asks for one.',
 };
 
 type Tab = 'send' | 'receive' | 'history';

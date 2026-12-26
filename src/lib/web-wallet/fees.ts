@@ -6,6 +6,7 @@
  * Results cached for 60 seconds to minimize API calls.
  */
 
+import { AKASH_FEE_UAKT, uaktToAkt } from '@/lib/akash';
 import type { WalletChain } from './identity';
 import { evmRpcCall, evmBaseChain } from './evm-rpc';
 
@@ -317,6 +318,18 @@ function estimateNANOFees(): FeeEstimateResult {
   return { low: mk('low'), medium: mk('medium'), high: mk('high') };
 }
 
+/** Akash: one fixed fee, about a tenth of a cent. Blocks take about 6 seconds. */
+function estimateAKTFees(): FeeEstimateResult {
+  const mk = (priority: 'low' | 'medium' | 'high'): FeeEstimate => ({
+    chain: 'AKT',
+    fee: uaktToAkt(AKASH_FEE_UAKT),
+    feeCurrency: 'AKT',
+    priority,
+    estimatedSeconds: 10,
+  });
+  return { low: mk('low'), medium: mk('medium'), high: mk('high') };
+}
+
 // ──────────────────────────────────────────────
 // Unified Fee Estimation
 // ──────────────────────────────────────────────
@@ -363,6 +376,9 @@ export async function estimateFees(chain: WalletChain): Promise<FeeEstimateResul
       break;
     case 'NANO':
       result = estimateNANOFees();
+      break;
+    case 'AKT':
+      result = estimateAKTFees();
       break;
     default:
       throw new Error(`Unsupported chain: ${chain}`);

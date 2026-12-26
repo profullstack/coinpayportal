@@ -18,6 +18,7 @@ const CHAIN_TO_RATE_SYMBOL: Record<string, string> = {
   SOL: 'SOL',
   LN: 'BTC',
   NANO: 'XNO',
+  AKT: 'AKT',
   USDC_ETH: 'USDC',
   USDC_POL: 'USDC',
   USDC_SOL: 'USDC',
