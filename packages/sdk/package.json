@@ -1,7 +1,7 @@
 {
   "name": "@profullstack/coinpay",
-  "version": "0.35.0",
-  "description": "CoinPay SDK & CLI — Accept cryptocurrency and card payments (BTC, ETH, SOL, POL, BCH, XNO, USDC) with wallet, swap and a live finances dashboard",
+  "version": "0.35.1",
+  "description": "CoinPay SDK & CLI \u2014 Accept cryptocurrency and card payments (BTC, ETH, SOL, POL, BCH, XNO, USDC) with wallet, swap and a live finances dashboard",
   "type": "module",
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
