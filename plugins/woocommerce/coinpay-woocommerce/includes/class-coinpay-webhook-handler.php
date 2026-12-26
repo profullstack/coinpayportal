@@ -16,8 +16,9 @@ use CoinPay\StatusMap;
  *
  * Correlation:
  *   We write _coinpay_payment_id on the order at session creation and also
- *   include order_id/order_key in metadata, so we can recover the order from
- *   any of: payment id, metadata.order_id, or metadata.order_key.
+ *   include order_id/order_key in metadata. Metadata only helps find the
+ *   order; an event is applied only when its payment id equals the stored
+ *   _coinpay_payment_id (anyone can create a payment with any metadata).
  */
 class CoinPay_WC_Webhook_Handler
 {
@@ -95,6 +96,32 @@ class CoinPay_WC_Webhook_Handler
             return;
         }
 
+        // Payment binding (security, 0.6.13). The order is only ever settled by
+        // the CoinPay payment this store created for it at checkout, whose id we
+        // stored in _coinpay_payment_id. Metadata (order_id/order_key) is set by
+        // whoever creates a payment, so a buyer could create a cheap payment of
+        // their own carrying an expensive order's metadata; its signed webhook
+        // must not touch that order.
+        $stored_payment_id = (string) $order->get_meta('_coinpay_payment_id');
+        if ($stored_payment_id === '' || $payment_id === null || (string) $payment_id !== $stored_payment_id) {
+            CoinPay_WC_Logger::warning('Webhook payment id does not match the payment created for this order; ignored.', [
+                'event_id'          => $event_id,
+                'event_type'        => $event_type,
+                'order_id'          => $order->get_id(),
+                'payment_id'        => $payment_id,
+                'stored_payment_id' => $stored_payment_id,
+            ]);
+            $order->add_order_note(sprintf(
+                /* translators: %1$s incoming payment id, %2$s event type */
+                __('CoinPay webhook ignored: payment %1$s (%2$s) is not the payment created for this order.', 'coinpay-woocommerce'),
+                (string) $payment_id,
+                (string) $event_type
+            ));
+            $order->save();
+            self::respond(200, ['received' => true, 'matched' => false]);
+            return;
+        }
+
         // Idempotency: drop duplicate deliveries of the same event id.
         if ($event_id) {
             $seen = (array) $order->get_meta('_coinpay_event_ids');
@@ -110,12 +137,33 @@ class CoinPay_WC_Webhook_Handler
             $order->update_meta_data('_coinpay_event_ids', array_values(array_slice($seen, -50)));
         }
 
-        if ($payment_id) {
-            $order->update_meta_data('_coinpay_payment_id', (string) $payment_id);
-        }
-
         $raw_status = isset($payment['status']) ? (string) $payment['status'] : null;
         $class      = StatusMap::classifyEvent($event_type, $raw_status);
+
+        // Amount binding: never complete an order on a payment worth less than
+        // its total. Hold it for the merchant instead.
+        if ($class === StatusMap::CLASS_PAID && !$order->is_paid()) {
+            $shortfall = self::amount_shortfall($order, $payment, $data);
+            if ($shortfall !== null) {
+                CoinPay_WC_Logger::warning('Webhook paid amount below order total; order held.', [
+                    'event_id'   => $event_id,
+                    'order_id'   => $order->get_id(),
+                    'payment_id' => $payment_id,
+                    'paid'       => $shortfall['paid'],
+                    'total'      => $shortfall['total'],
+                ]);
+                $order->update_status('on-hold', sprintf(
+                    /* translators: %1$s paid amount, %2$s order total, %3$s payment id */
+                    __('CoinPay reported payment %3$s as paid, but the paid amount %1$s USD is below the order total %2$s. Held for manual review.', 'coinpay-woocommerce'),
+                    $shortfall['paid'],
+                    $shortfall['total'],
+                    (string) $payment_id
+                ));
+                $order->save();
+                self::respond(200, ['received' => true, 'held' => 'amount_mismatch']);
+                return;
+            }
+        }
 
         self::apply_class_to_order($order, $class, $event_type, $raw_status, $payment_id);
         $order->save();
@@ -174,6 +222,31 @@ class CoinPay_WC_Webhook_Handler
                 $order->add_order_note(__('CoinPay event received with unrecognized status. ', 'coinpay-woocommerce') . $note_suffix);
                 break;
         }
+    }
+
+    /**
+     * Returns ['paid' => ..., 'total' => ...] when the webhook carries a USD
+     * paid amount that is below the order total (small tolerance for crypto
+     * rate rounding), otherwise null. Only USD orders can be compared: the
+     * payment id binding above already ties the payment to this order's
+     * checkout, so other currencies rely on that.
+     */
+    private static function amount_shortfall(WC_Order $order, array $payment, array $data): ?array
+    {
+        if (strtoupper((string) $order->get_currency()) !== 'USD') {
+            return null;
+        }
+        $paid = $payment['amount_usd'] ?? $data['amount_usd'] ?? null;
+        if ($paid === null || $paid === '' || !is_numeric($paid)) {
+            return null;
+        }
+        $paid  = (float) $paid;
+        $total = (float) $order->get_total();
+        $tolerance = max(0.01, $total * 0.005);
+        if ($paid + $tolerance < $total) {
+            return ['paid' => number_format($paid, 2, '.', ''), 'total' => number_format($total, 2, '.', '')];
+        }
+        return null;
     }
 
     /**

@@ -54,6 +54,9 @@ jobs:
       - name: PHP syntax check — WHMCS plugin
         run: find plugins/whmcs -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      - name: Run WooCommerce webhook binding test
+        run: php plugins/woocommerce/coinpay-woocommerce/tests/WebhookBindingTest.php
+
       - name: Run webhook contract tests
         run: php packages/coinpay-php/tests/WebhookTest.php
 
