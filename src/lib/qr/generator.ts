@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
  */
 export type Blockchain =
   | 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL'
-  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
+  | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO' | 'AKT'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC'
   | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
@@ -135,6 +135,7 @@ const TOKEN_DECIMALS: Record<string, number> = {
   ADA: 6,
   BNB: 18,
   NANO: 30, // 1 XNO = 10^30 raw
+  AKT: 6,
   USDT: 6,
   USDT_ETH: 6,
   USDT_POL: 6,
@@ -170,6 +171,7 @@ const PAYMENT_SCHEMES: Record<Blockchain, string> = {
   ADA: 'web+cardano', // CIP-13 Cardano URI scheme
   BNB: 'ethereum', // BNB Chain is EVM compatible
   NANO: 'nano',
+  AKT: 'akash',
   USDT: 'ethereum', // USDT is ERC-20
   USDT_ETH: 'ethereum',
   USDT_POL: 'ethereum',

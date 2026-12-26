@@ -49,6 +49,7 @@ const EXPECTED_FAMILY: Record<string, 'evm' | 'solana' | 'bitcoin' | 'tron' | 'n
   ADA: 'other',
   DOGE: 'other',
   NANO: 'nano',
+  AKT: 'other',
   // Bare stablecoin tickers settle as ERC-20 on Ethereum.
   USDT: 'evm',
   USDC: 'evm',

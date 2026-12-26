@@ -46,7 +46,7 @@ export type BlockchainType =
   | 'DOGE' | 'XRP' | 'ADA' | 'BNB' | 'NANO'
   | 'USDT' | 'USDT_ETH' | 'USDT_POL' | 'USDT_SOL' | 'USDT_TRON'
   | 'USDC'
-  | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE';
+  | 'USDC_ETH' | 'USDC_POL' | 'USDC_SOL' | 'USDC_BASE' | 'AKT';
 
 /**
  * Transaction details interface
@@ -2442,6 +2442,7 @@ export function getRpcUrl(chain: BlockchainType): string {
     USDC_SOL: process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
     USDC_BASE: process.env.BASE_RPC_URL || 'https://mainnet.base.org',
     NANO: process.env.NANO_RPC_URL || 'https://rpc.nano.to',
+    AKT: process.env.AKASH_REST_URL || 'https://rest-akash.ecostake.com',
   };
 
   return urls[chain];

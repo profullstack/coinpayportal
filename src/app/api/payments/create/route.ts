@@ -41,6 +41,7 @@ function mapCurrencyToBlockchain(currency: string): Blockchain | null {
     'xrp': 'XRP',
     'ada': 'ADA',
     'bnb': 'BNB',
+    'akt': 'AKT',
     'nano': 'NANO',
     'xno': 'NANO',
     // Stablecoins (use parent chain)

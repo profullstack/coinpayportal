@@ -4,6 +4,7 @@
  * Shared balance-checking utilities used by the payment monitor.
  */
 
+import { getAkashBalance, uaktToAkt } from '@/lib/akash';
 import { isSufficientPayment } from './tolerance';
 import { getSplTokenBalance } from '@/lib/blockchain/solana-token-balance';
 import { sendPaymentWebhook } from '@/lib/webhooks/service';
@@ -634,6 +635,15 @@ async function checkXRPBalance(address: string): Promise<BalanceResult> {
  * Summed in raw (BigInt); converted to an XNO number only for the tolerance
  * comparison.
  */
+async function checkAkashBalance(address: string): Promise<BalanceResult> {
+  try {
+    return { balance: Number(uaktToAkt(await getAkashBalance(address))) };
+  } catch (error) {
+    console.error(`[Monitor] Error checking AKT balance for ${address}:`, error);
+    return { balance: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function checkNanoBalance(address: string): Promise<BalanceResult> {
   try {
     const state = await getNanoAccountState(address, createNanoRpc(RPC_ENDPOINTS.NANO));
@@ -724,6 +734,8 @@ export async function checkBalance(address: string, blockchain: string): Promise
       return checkADABalance(address);
     case 'NANO':
       return checkNanoBalance(address);
+    case 'AKT':
+      return checkAkashBalance(address);
     default:
       console.error(`[Monitor] Unsupported blockchain: ${blockchain}`);
       return { balance: 0, error: `unsupported blockchain: ${blockchain}` };

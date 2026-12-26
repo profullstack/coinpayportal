@@ -5,6 +5,7 @@
  * Used by the payment/escrow monitor to detect deposits.
  */
 
+import { getAkashBalance, uaktToAkt } from '@/lib/akash';
 import { getUsdtTronBalance } from '@/lib/tron/client';
 import { getSplTokenBalance } from '@/lib/blockchain/solana-token-balance';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -443,6 +444,10 @@ export async function checkXRPBalance(address: string, rpcUrl: string): Promise<
  * (BigInt) and converted to an XNO number only at the end, for the shared
  * tolerance comparison. Throws on a node failure rather than reading 0.
  */
+export async function checkAkashBalance(address: string): Promise<number> {
+  return Number(uaktToAkt(await getAkashBalance(address)));
+}
+
 export async function checkNanoBalance(address: string, rpcUrl: string): Promise<number> {
   try {
     const state = await getNanoAccountState(address, createNanoRpc(rpcUrl));
@@ -590,6 +595,8 @@ export async function checkBalance(address: string, blockchain: string): Promise
       return checkADABalance(address, RPC_ENDPOINTS.ADA);
     case 'NANO':
       return checkNanoBalance(address, RPC_ENDPOINTS.NANO);
+    case 'AKT':
+      return checkAkashBalance(address);
     default:
       console.error(`Unsupported blockchain: ${blockchain}`);
       throw new Error(`Unsupported blockchain: ${blockchain}`);

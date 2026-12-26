@@ -9,7 +9,7 @@ import { isBusinessPaidTier } from '../entitlements/service';
  */
 const SUPPORTED_BLOCKCHAINS = [
   'BTC', 'BCH', 'ETH', 'POL', 'SOL',
-  'DOGE', 'XRP', 'ADA', 'BNB', 'NANO',
+  'DOGE', 'XRP', 'ADA', 'BNB', 'NANO', 'AKT',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL', 'USDT_TRON',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'USDC_BASE',
 ] as const;
@@ -132,6 +132,7 @@ function getPlatformWalletAddress(blockchain: BlockchainType): string {
     ADA: 'PLATFORM_FEE_WALLET_ADA',
     BNB: 'PLATFORM_FEE_WALLET_BNB',
     NANO: 'PLATFORM_FEE_WALLET_NANO',
+    AKT: 'PLATFORM_FEE_WALLET_AKT',
     USDT: 'PLATFORM_FEE_WALLET_USDT',
     USDT_ETH: 'PLATFORM_FEE_WALLET_USDT_ETH',
     USDT_POL: 'PLATFORM_FEE_WALLET_USDT_POL',

@@ -33,6 +33,7 @@ export const CHECKOUT_COINS: CheckoutMethod[] = [
   { code: 'BNB', label: 'BNB', ticker: 'BNB', chain: 'BNB Chain', group: 'crypto' },
   { code: 'XRP', label: 'XRP', ticker: 'XRP', chain: null, group: 'crypto' },
   { code: 'NANO', label: 'Nano', ticker: 'XNO', chain: null, group: 'crypto' },
+  { code: 'AKT', label: 'Akash', ticker: 'AKT', chain: null, group: 'crypto' },
   { code: 'ADA', label: 'Cardano', ticker: 'ADA', chain: null, group: 'crypto' },
   { code: 'DOGE', label: 'Dogecoin', ticker: 'DOGE', chain: null, group: 'crypto' },
   { code: 'BCH', label: 'Bitcoin Cash', ticker: 'BCH', chain: null, group: 'crypto' },

@@ -50,6 +50,7 @@ const STATIC_FEES_USD: Record<string, number> = {
   'ADA': 0.20,    // Cardano: ~$0.15-0.30
   'BNB': 0.10,    // Binance Smart Chain: ~$0.05-0.20
   'NANO': 0,      // Nano: feeless
+  'AKT': 0.01,    // Akash: ~0.00375 AKT, well under a cent
 };
 
 /**
