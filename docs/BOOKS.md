@@ -15,7 +15,7 @@ prints how many rows are still unreviewed.
 | `category_source` | What it means | Confidence |
 |---|---|---|
 | `rule` | A merchant rule matched the payee or description | 0.95 |
-| `model` | The language model suggested it (only when `ANTHROPIC_API_KEY` is set) | the model's own, capped at 1 |
+| `model` | The language model suggested it (only when `C0MPUTE_API_KEY` is set) | the model's own, capped at 0.85, so a person always accepts it |
 | `auto` | The keyword/MCC heuristics in `classify.ts` | 0.6 to 0.8 |
 | `user` | Confirmed in the review queue | 1 |
 
@@ -113,7 +113,7 @@ coinpay finances payloads download <id> --output ./raw.json
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | unset | Enables the model pass. Without it, rules and heuristics only. |
+| `C0MPUTE_API_KEY` | unset | Enables the model pass. Without it, rules and heuristics only. |
 | `FINANCES_CATEGORIZATION_MODEL` | `claude-opus-5` | Model used for suggestions, at low effort, 40 rows per request |
 | `FINANCES_MODEL_CATEGORIZATION` | on | `false` disables the model pass even with a key |
 

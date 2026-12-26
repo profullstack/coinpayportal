@@ -572,8 +572,8 @@ export async function runCategorization(
   if (useModel && modelCandidates.length > 0) {
     const { categorizeWithModel, isModelCategorizationEnabled, ModelUnavailableError } = await import('./categorize-model');
     if (isModelCategorizationEnabled()) {
-      for (let i = 0; i < modelCandidates.length; i += 200) {
-        const chunk = modelCandidates.slice(i, i + 200);
+      for (let i = 0; i < modelCandidates.length; i += 40) {
+        const chunk = modelCandidates.slice(i, i + 40); // small, so the heartbeat runs between chunks
         let suggestions: Awaited<ReturnType<typeof categorizeWithModel>>;
         try {
           suggestions = await categorizeWithModel(
