@@ -1591,6 +1591,65 @@ function SendTab({ chain, onSuccess, onSwitchToReceive }: { chain: WalletChain; 
 
 // ── Receive Tab ──
 
+// Only exact Receive destinations. Swap and bridge use different slugs for BNB and Solana.
+const BITPONT_NETWORKS = {
+  ethereum: { name: 'Ethereum', swap: 'ethereum/', bridge: 'ethereum' },
+  polygon: { name: 'Polygon', swap: 'polygon/', bridge: 'polygon' },
+  solana: { name: 'Solana', swap: '', bridge: 'solana' },
+  base: { name: 'Base', swap: 'base/', bridge: 'base' },
+  bnb: { name: 'BNB Smart Chain', swap: 'bnb/', bridge: 'evm-56' },
+};
+
+type ReceiveMarket = {
+  network: keyof typeof BITPONT_NETWORKS;
+  token: string;
+  swapFrom: string;
+};
+
+const RECEIVE_MARKETS: Partial<Record<WalletChain, ReceiveMarket>> = {
+  ETH: { network: 'ethereum', token: 'ETH', swapFrom: 'USDC' },
+  POL: { network: 'polygon', token: 'POL', swapFrom: 'USDC' },
+  SOL: { network: 'solana', token: 'SOL', swapFrom: 'USDC' },
+  BNB: { network: 'bnb', token: 'BNB', swapFrom: 'USDC' },
+  USDC_ETH: { network: 'ethereum', token: 'USDC', swapFrom: 'ETH' },
+  USDC_POL: { network: 'polygon', token: 'USDC', swapFrom: 'POL' },
+  USDC_SOL: { network: 'solana', token: 'USDC', swapFrom: 'SOL' },
+  USDC_BASE: { network: 'base', token: 'USDC', swapFrom: 'ETH' },
+  USDT_ETH: { network: 'ethereum', token: 'USDT', swapFrom: 'ETH' },
+  USDT_POL: { network: 'polygon', token: 'USDT', swapFrom: 'POL' },
+  USDT_SOL: { network: 'solana', token: 'USDT', swapFrom: 'SOL' },
+};
+
+function ReceiveOptions({ market }: { market: ReceiveMarket }) {
+  const { network, token, swapFrom } = market;
+  const destination = BITPONT_NETWORKS[network];
+  const source = network === 'base' ? BITPONT_NETWORKS.solana : BITPONT_NETWORKS.base;
+  const output = token.toLowerCase();
+  const swap = `https://www.bitpont.com/swap/${destination.swap}${swapFrom.toLowerCase()}/${output}/`;
+  const bridge = `https://www.bitpont.com/bridge/${source.bridge}/usdc/${destination.bridge}/${output}/`;
+
+  return (
+    <details className="rounded-lg border border-white/10 p-3 text-sm text-gray-300">
+      <summary className="cursor-pointer font-medium text-white">
+        Need {token} on {destination.name}?
+      </summary>
+      <p className="mt-2 text-xs">
+        Already have this asset on {destination.name}? Use the address below. Otherwise, these
+        examples open Bitpont, a third party that may charge a fee. You can change the input
+        there. Check the output token, network, recipient and minimum received before approving.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3 text-purple-300">
+        <a className="underline" href={swap} target="_blank" rel="noopener noreferrer">
+          Swap {swapFrom} for {token}
+        </a>
+        <a className="underline" href={bridge} target="_blank" rel="noopener noreferrer">
+          Bridge USDC from {source.name}{token !== 'USDC' && ` for ${token}`}
+        </a>
+      </div>
+    </details>
+  );
+}
+
 function ReceiveTab({ chain }: { chain: WalletChain }) {
   const router = useRouter();
   const { wallet } = useWebWallet();
@@ -1606,6 +1665,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const chainSymbol = CHAIN_SYMBOLS[chain] || chain;
+  const market = RECEIVE_MARKETS[chain];
 
   const fetchAddresses = useCallback(async () => {
     if (!wallet) return;
@@ -1776,22 +1836,9 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         </div>
       )}
 
-      {chain === 'USDC_SOL' && !deposit && !error && !isLoading && !isDeriving &&
-        addresses.some((entry) => entry.chain === chain && entry.address) && (
-          <details className="rounded-lg border border-white/10 p-3 text-sm text-gray-300">
-            <summary className="cursor-pointer font-medium text-white">Need USDC on Solana?</summary>
-            <p className="mt-2 text-xs">
-              Already have Solana USDC? Use a receive address below. Otherwise you can convert
-              funds in your own wallet first. These links open Bitpont, a third party that may
-              charge a fee. Check the destination network and minimum received before approving.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-3 text-purple-300">
-              <a className="underline" href="https://www.bitpont.com/swap/sol/usdc/"
-                target="_blank" rel="noopener noreferrer">Swap SOL for USDC</a>
-              <a className="underline" href="https://www.bitpont.com/bridge/base/usdc/solana/usdc/"
-                target="_blank" rel="noopener noreferrer">Bridge USDC from Base</a>
-            </div>
-          </details>
+      {market && !deposit && !error && !isLoading && !isDeriving && addresses.length > 0 &&
+        addresses.every((entry) => entry.chain === chain && entry.address?.trim()) && (
+          <ReceiveOptions key={chain} market={market} />
         )}
 
       {error && (
