@@ -1627,6 +1627,7 @@ function ReceiveOptions({ market }: { market: ReceiveMarket }) {
   const output = token.toLowerCase();
   const swap = `https://www.bitpont.com/swap/${destination.swap}${swapFrom.toLowerCase()}/${output}/`;
   const bridge = `https://www.bitpont.com/bridge/${source.bridge}/usdc/${destination.bridge}/${output}/`;
+  const incoming = `https://www.bitpont.com/bridge/tokens/${destination.bridge}/${output}/receive/`;
 
   return (
     <details className="rounded-lg border border-white/10 p-3 text-sm text-gray-300">
@@ -1634,9 +1635,9 @@ function ReceiveOptions({ market }: { market: ReceiveMarket }) {
         Need {token} on {destination.name}?
       </summary>
       <p className="mt-2 text-xs">
-        Already have this asset on {destination.name}? Use the address below. Otherwise, these
-        examples open Bitpont, a third party that may charge a fee. You can change the input
-        there. Check the output token, network, recipient and minimum received before approving.
+        Already have {token} on {destination.name}? Use the address below. These links open
+        Bitpont, a third party that may charge a fee. Choose your input there. Your address
+        stays here. Check the output token, network, recipient and minimum received before approving.
       </p>
       <div className="mt-3 flex flex-wrap gap-3 text-purple-300">
         <a className="underline" href={swap} target="_blank" rel="noopener noreferrer">
@@ -1644,6 +1645,9 @@ function ReceiveOptions({ market }: { market: ReceiveMarket }) {
         </a>
         <a className="underline" href={bridge} target="_blank" rel="noopener noreferrer">
           Bridge USDC from {source.name}{token !== 'USDC' && ` for ${token}`}
+        </a>
+        <a className="underline" href={incoming} target="_blank" rel="noopener noreferrer">
+          Browse other networks for {token} on {destination.name}
         </a>
       </div>
     </details>

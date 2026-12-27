@@ -918,9 +918,12 @@ describe('AssetDetailPage – Receive tab', () => {
     expect(links[1]).toHaveAccessibleName(
       `Bridge USDC from ${bridgeSource}${output === 'USDC' ? '' : ' for ' + output}`
     );
+    expect(links[2]).toHaveAccessibleName(`Browse other networks for ${name}`);
+    const destination = bridge.split('/').slice(-2).join('/');
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       `https://www.bitpont.com/swap/${swap}/`,
       `https://www.bitpont.com/bridge/${bridge}/`,
+      `https://www.bitpont.com/bridge/tokens/${destination}/receive/`,
     ]);
     for (const link of links) {
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -929,6 +932,7 @@ describe('AssetDetailPage – Receive tab', () => {
     expect(screen.getByTestId('qr-code')).toHaveTextContent(address);
     expect(mockWallet.send).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('History'));
+    await screen.findByTestId('tx-empty');
     expect(screen.queryByText(label)).toBeNull();
   });
 
@@ -953,6 +957,25 @@ describe('AssetDetailPage – Receive tab', () => {
     });
     fireEvent.click(screen.getByText('Receive'));
     expect(await screen.findAllByTestId('qr-code')).toHaveLength(2);
+    expect(screen.queryByText(/Bitpont/)).toBeNull();
+  });
+
+  it.each([
+    ['a blank address', 'USDC_SOL', '   '],
+    ['a different token on the same network', 'USDT_SOL', 'address'],
+  ])('hides funding options for %s', async (_reason, chain, address) => {
+    renderUnlockedPage('USDC_SOL', {
+      getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address, chain }]),
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByTestId('address-display');
+    expect(screen.queryByText(/Bitpont/)).toBeNull();
+  });
+
+  it('hides funding options when no receive address exists', async () => {
+    renderUnlockedPage('ETH', { getAddresses: vi.fn().mockResolvedValue([]) });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByText(/No ETH addresses yet/);
     expect(screen.queryByText(/Bitpont/)).toBeNull();
   });
 
