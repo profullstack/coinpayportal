@@ -183,6 +183,14 @@ function getSystemMnemonic(cryptocurrency: SystemBlockchain): string {
     mnemonic = readSystemMnemonicVar(envKey);
   }
 
+  // Akash derives on its own Cosmos coin type (118) from a BIP39 seed, so the
+  // ETH system seed yields distinct AKT keys. Reuse it (like the EVM chains
+  // above) unless a dedicated SYSTEM_MNEMONIC_AKT is set.
+  if (!mnemonic && cryptocurrency === 'AKT') {
+    envKey = 'SYSTEM_MNEMONIC_ETH';
+    mnemonic = readSystemMnemonicVar(envKey);
+  }
+
   if (!mnemonic) {
     throw new Error(
       `System mnemonic not configured for ${cryptocurrency}. ` +
