@@ -885,6 +885,38 @@ describe('AssetDetailPage – Send tab', () => {
 // ─────────────────────────────────────────────
 
 describe('AssetDetailPage – Receive tab', () => {
+  it('keeps the Solana USDC QR local when offering optional conversion routes', async () => {
+    const address = '11111111111111111111111111111112';
+    const { mockWallet } = renderUnlockedPage('USDC_SOL', {
+      getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address, chain: 'USDC_SOL' }]),
+      getBalances: vi.fn().mockResolvedValue([]),
+    });
+    expect(screen.queryByText('Need USDC on Solana?')).toBeNull();
+    fireEvent.click(screen.getByText('Receive'));
+    const summary = await screen.findByText('Need USDC on Solana?');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(summary);
+    expect(screen.getByText(/third party that may charge a fee/)).toBeInTheDocument();
+    for (const [name, path] of [
+      ['Swap SOL for USDC', 'swap/sol/usdc/'],
+      ['Bridge USDC from Base', 'bridge/base/usdc/solana/usdc/'],
+    ]) {
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', 'https://www.bitpont.com/' + path);
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+    expect(screen.getByTestId('qr-code')).toHaveTextContent(address);
+    expect(mockWallet.send).not.toHaveBeenCalled();
+  });
+
+  it('does not offer Solana routes for an address on another network', async () => {
+    renderUnlockedPage('USDC_SOL', { getBalances: vi.fn().mockResolvedValue([]) });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByTestId('address-display');
+    expect(screen.queryByText('Need USDC on Solana?')).toBeNull();
+  });
+
   it('should show addresses for the chain', async () => {
     renderUnlockedPage('BTC');
 
@@ -894,6 +926,7 @@ describe('AssetDetailPage – Receive tab', () => {
       const displays = screen.getAllByTestId('address-display');
       expect(displays.length).toBeGreaterThanOrEqual(1);
     });
+    expect(screen.queryByText('Need USDC on Solana?')).toBeNull();
   });
 
   it('should show QR codes for addresses', async () => {

@@ -1776,6 +1776,24 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         </div>
       )}
 
+      {chain === 'USDC_SOL' && !deposit && !error && !isLoading && !isDeriving &&
+        addresses.some((entry) => entry.chain === chain && entry.address) && (
+          <details className="rounded-lg border border-white/10 p-3 text-sm text-gray-300">
+            <summary className="cursor-pointer font-medium text-white">Need USDC on Solana?</summary>
+            <p className="mt-2 text-xs">
+              Already have Solana USDC? Use a receive address below. Otherwise you can convert
+              funds in your own wallet first. These links open Bitpont, a third party that may
+              charge a fee. Check the destination network and minimum received before approving.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3 text-purple-300">
+              <a className="underline" href="https://www.bitpont.com/swap/sol/usdc/"
+                target="_blank" rel="noopener noreferrer">Swap SOL for USDC</a>
+              <a className="underline" href="https://www.bitpont.com/bridge/base/usdc/solana/usdc/"
+                target="_blank" rel="noopener noreferrer">Bridge USDC from Base</a>
+            </div>
+          </details>
+        )}
+
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3" role="alert">
           <p className="text-sm text-red-400">{error}</p>
