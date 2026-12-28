@@ -48,6 +48,8 @@ const EXPLORER_URLS: Record<string, string> = {
 
 const CHAIN_NAMES: Record<string, string> = {
   BTC: 'Bitcoin',
+  BNB: 'BNB Smart Chain',
+  USDC_BASE: 'USDC (Base)',
   BCH: 'Bitcoin Cash',
   ETH: 'Ethereum',
   POL: 'Polygon',
@@ -66,6 +68,8 @@ const CHAIN_NAMES: Record<string, string> = {
 
 const CHAIN_SYMBOLS: Record<string, string> = {
   BTC: 'BTC',
+  BNB: 'BNB',
+  USDC_BASE: 'USDC',
   BCH: 'BCH',
   ETH: 'ETH',
   POL: 'POL',
@@ -83,6 +87,8 @@ const CHAIN_SYMBOLS: Record<string, string> = {
 };
 
 const CHAIN_WARNINGS: Record<string, string> = {
+  BNB: 'Only send native BNB on BNB Smart Chain (BSC) to this address.',
+  USDC_BASE: 'Only send native USDC on Base to this address. USDbC and USDC on other networks are unsupported here.',
   BTC: 'Only send Bitcoin (BTC) to this address. Sending other assets will result in permanent loss.',
   BCH: 'Only send Bitcoin Cash (BCH) to this address. BTC and BCH addresses may look similar but are not compatible.',
   ETH: 'Only send Ethereum (ETH) or ERC-20 tokens to this address.',
@@ -664,7 +670,7 @@ function AssetDetailView({ chain }: { chain: WalletChain }) {
           <SendTab chain={chain} onSuccess={fetchBalance} onSwitchToReceive={() => setActiveTab('receive')} />
         )}
         {activeTab === 'receive' && (
-          <ReceiveTab chain={chain} />
+          <ReceiveTab key={`${wallet?.walletId}:${chain}`} chain={chain} />
         )}
         {activeTab === 'history' && (
           <HistoryTab chain={chain} />
@@ -1592,6 +1598,69 @@ function SendTab({ chain, onSuccess, onSwitchToReceive }: { chain: WalletChain; 
 
 // ── Receive Tab ──
 
+// Only exact Receive destinations. Swap and bridge use different slugs for BNB and Solana.
+const BITPONT_NETWORKS = {
+  ethereum: { name: 'Ethereum', swap: 'ethereum/', bridge: 'ethereum' },
+  polygon: { name: 'Polygon', swap: 'polygon/', bridge: 'polygon' },
+  solana: { name: 'Solana', swap: '', bridge: 'solana' },
+  base: { name: 'Base', swap: 'base/', bridge: 'base' },
+  bnb: { name: 'BNB Smart Chain', swap: 'bnb/', bridge: 'evm-56' },
+};
+
+type ReceiveMarket = {
+  network: keyof typeof BITPONT_NETWORKS;
+  token: string;
+  swapFrom: string;
+};
+
+const RECEIVE_MARKETS: Partial<Record<WalletChain, ReceiveMarket>> = {
+  ETH: { network: 'ethereum', token: 'ETH', swapFrom: 'USDC' },
+  POL: { network: 'polygon', token: 'POL', swapFrom: 'USDC' },
+  SOL: { network: 'solana', token: 'SOL', swapFrom: 'USDC' },
+  BNB: { network: 'bnb', token: 'BNB', swapFrom: 'USDC' },
+  USDC_ETH: { network: 'ethereum', token: 'USDC', swapFrom: 'ETH' },
+  USDC_POL: { network: 'polygon', token: 'USDC', swapFrom: 'POL' },
+  USDC_SOL: { network: 'solana', token: 'USDC', swapFrom: 'SOL' },
+  USDC_BASE: { network: 'base', token: 'USDC', swapFrom: 'ETH' },
+  USDT_ETH: { network: 'ethereum', token: 'USDT', swapFrom: 'ETH' },
+  USDT_POL: { network: 'polygon', token: 'USDT', swapFrom: 'POL' },
+  USDT_SOL: { network: 'solana', token: 'USDT', swapFrom: 'SOL' },
+};
+
+function ReceiveOptions({ market }: { market: ReceiveMarket }) {
+  const { network, token, swapFrom } = market;
+  const destination = BITPONT_NETWORKS[network];
+  const source = network === 'base' ? BITPONT_NETWORKS.solana : BITPONT_NETWORKS.base;
+  const output = token.toLowerCase();
+  const swap = `https://www.bitpont.com/swap/${destination.swap}${swapFrom.toLowerCase()}/${output}/`;
+  const bridge = `https://www.bitpont.com/bridge/${source.bridge}/usdc/${destination.bridge}/${output}/`;
+  const incoming = `https://www.bitpont.com/bridge/tokens/${destination.bridge}/${output}/receive/`;
+
+  return (
+    <details className="rounded-lg border border-white/10 p-3 text-sm text-gray-300">
+      <summary className="cursor-pointer font-medium text-white">
+        Need {token} on {destination.name}?
+      </summary>
+      <p className="mt-2 text-xs">
+        Already have {token} on {destination.name}? Use the address below. These links open
+        Bitpont, a third party that may charge a fee. Choose your input there. Your address
+        stays here. Check the output token, network, recipient and minimum received before approving.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3 text-purple-300">
+        <a className="underline" href={swap} target="_blank" rel="noopener noreferrer">
+          Swap {swapFrom} for {token}
+        </a>
+        <a className="underline" href={bridge} target="_blank" rel="noopener noreferrer">
+          Bridge USDC from {source.name}{token !== 'USDC' && ` for ${token}`}
+        </a>
+        <a className="underline" href={incoming} target="_blank" rel="noopener noreferrer">
+          Browse other networks for {token} on {destination.name}
+        </a>
+      </div>
+    </details>
+  );
+}
+
 function ReceiveTab({ chain }: { chain: WalletChain }) {
   const router = useRouter();
   const { wallet } = useWebWallet();
@@ -1599,17 +1668,33 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
   const [addresses, setAddresses] = useState<WalletAddress[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isDeriving, setIsDeriving] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [error, setError] = useState('');
   const [deposit, setDeposit] = useState<{ address: string; amount: string } | null>(null);
   const [redirectCountdown, setRedirectCountdown] = useState(0);
 
+  const addressRequestRef = useRef(0);
+
   const chainSymbol = CHAIN_SYMBOLS[chain] || chain;
+  const market = RECEIVE_MARKETS[chain];
 
   const fetchAddresses = useCallback(async () => {
     if (!wallet) return;
+    // Generating an address can start a refresh while the initial lookup is pending.
+    const requestId = ++addressRequestRef.current;
     setIsLoading(true);
     try {
       const data = await wallet.getAddresses({ chain });
+      if (requestId !== addressRequestRef.current) return;
+      // The QR, copy action and funding links must all use the selected asset.
+      if (data.some((entry) =>
+        entry?.chain !== chain || typeof entry.address !== 'string' || !entry.address || /\s/.test(entry.address)
+      )) {
+        setAddresses([]);
+        setLookupFailed(true);
+        return;
+      }
+      setLookupFailed(false);
       setAddresses(
         data.map((a) => ({
           id: a.addressId,
@@ -1619,10 +1704,12 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         }))
       );
     } catch (err: unknown) {
+      if (requestId !== addressRequestRef.current) return;
       console.error('Failed to fetch addresses:', err);
       setAddresses([]);
+      setLookupFailed(true);
     } finally {
-      setIsLoading(false);
+      if (requestId === addressRequestRef.current) setIsLoading(false);
     }
   }, [wallet, chain]);
 
@@ -1752,6 +1839,10 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         </div>
       )}
 
+      {market && !deposit && !error && !lookupFailed && !isLoading && !isDeriving && addresses.length > 0 && (
+          <ReceiveOptions market={market} />
+        )}
+
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3" role="alert">
           <p className="text-sm text-red-400">{error}</p>
@@ -1767,6 +1858,13 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
               <div className="h-5 w-full rounded bg-white/10" />
             </div>
           ))}
+        </div>
+      ) : lookupFailed ? (
+        <div className="space-y-2 rounded-xl border border-red-500/30 p-4" role="alert">
+          <p>Could not verify receive addresses for {CHAIN_NAMES[chain] || chain}.</p>
+          <button type="button" className="text-sm text-purple-300 underline" onClick={fetchAddresses}>
+            Retry address lookup
+          </button>
         </div>
       ) : addresses.length > 0 ? (
         <div className="space-y-3">
@@ -1799,7 +1897,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
       )}
 
       {/* Derive button */}
-      {!deposit && (
+      {!deposit && !lookupFailed && (
         <button
           onClick={handleDeriveAddress}
           disabled={isDeriving}

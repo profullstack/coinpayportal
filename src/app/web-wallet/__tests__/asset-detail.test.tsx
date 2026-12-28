@@ -885,6 +885,187 @@ describe('AssetDetailPage – Send tab', () => {
 // ─────────────────────────────────────────────
 
 describe('AssetDetailPage – Receive tab', () => {
+  it.each([
+    ['ETH', 'ETH on Ethereum', 'ethereum/usdc/eth', 'base/usdc/ethereum/eth'],
+    ['POL', 'POL on Polygon', 'polygon/usdc/pol', 'base/usdc/polygon/pol'],
+    ['SOL', 'SOL on Solana', 'usdc/sol', 'base/usdc/solana/sol'],
+    ['BNB', 'BNB on BNB Smart Chain', 'bnb/usdc/bnb', 'base/usdc/evm-56/bnb'],
+    ['USDC_ETH', 'USDC on Ethereum', 'ethereum/eth/usdc', 'base/usdc/ethereum/usdc'],
+    ['USDC_POL', 'USDC on Polygon', 'polygon/pol/usdc', 'base/usdc/polygon/usdc'],
+    ['USDC_SOL', 'USDC on Solana', 'sol/usdc', 'base/usdc/solana/usdc'],
+    ['USDC_BASE', 'USDC on Base', 'base/eth/usdc', 'solana/usdc/base/usdc'],
+    ['USDT_ETH', 'USDT on Ethereum', 'ethereum/eth/usdt', 'base/usdc/ethereum/usdt'],
+    ['USDT_POL', 'USDT on Polygon', 'polygon/pol/usdt', 'base/usdc/polygon/usdt'],
+    ['USDT_SOL', 'USDT on Solana', 'sol/usdt', 'base/usdc/solana/usdt'],
+  ])('keeps the %s QR local and links only to its exact destination', async (chain, name, swap, bridge) => {
+    const address = 'private-receive-address';
+    const { mockWallet } = renderUnlockedPage(chain, {
+      getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address, chain }]),
+    });
+    const label = `Need ${name}?`;
+    expect(screen.queryByText(label)).toBeNull();
+    fireEvent.click(screen.getByText('Receive'));
+    const summary = await screen.findByText(label);
+    const panel = summary.closest('details')!;
+    expect(panel).not.toHaveAttribute('open');
+    fireEvent.click(summary);
+    expect(within(panel).getByText(/third party that may charge a fee/)).toBeInTheDocument();
+    const links = within(panel).getAllByRole('link');
+    const output = name.split(' ')[0];
+    const input = swap.split('/').at(-2)!.toUpperCase();
+    const bridgeSource = chain === 'USDC_BASE' ? 'Solana' : 'Base';
+    expect(links[0]).toHaveAccessibleName(`Swap ${input} for ${output}`);
+    expect(links[1]).toHaveAccessibleName(
+      `Bridge USDC from ${bridgeSource}${output === 'USDC' ? '' : ' for ' + output}`
+    );
+    expect(links[2]).toHaveAccessibleName(`Browse other networks for ${name}`);
+    const destination = bridge.split('/').slice(-2).join('/');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      `https://www.bitpont.com/swap/${swap}/`,
+      `https://www.bitpont.com/bridge/${bridge}/`,
+      `https://www.bitpont.com/bridge/tokens/${destination}/receive/`,
+    ]);
+    for (const link of links) {
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+    expect(screen.getByTestId('qr-code')).toHaveTextContent(address);
+    expect(mockWallet.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('History'));
+    await screen.findByTestId('tx-empty');
+    expect(screen.queryByText(label)).toBeNull();
+  });
+
+  it.each(['BTC', 'BCH', 'DOGE', 'XRP', 'ADA', 'NANO', 'AKT'])(
+    'does not offer a substitute asset for %s',
+    async (chain) => {
+      renderUnlockedPage(chain, {
+        getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address: 'test', chain }]),
+      });
+      fireEvent.click(screen.getByText('Receive'));
+      await screen.findByTestId('qr-code');
+      expect(screen.queryByText(/Bitpont/)).toBeNull();
+    }
+  );
+
+  it.each([
+    ['wallet', 'USDC_BASE', 'previous-wallet'],
+    ['network', 'USDC_ETH', 'current-wallet'],
+  ])('ignores a late address response after a %s change', async (_, chain, walletId) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const { rerender, mockWallet } = renderUnlockedPage(chain, {
+      walletId,
+      getAddresses: vi.fn().mockImplementation(async () => {
+        await pending;
+        return [{ addressId: 'old', address: 'old-address', chain }];
+      }),
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    expect(mockWallet.getAddresses).toHaveBeenCalledWith({ chain });
+
+    mockParams = { chain: 'USDC_BASE' };
+    mockState.wallet = createMockWallet({
+      walletId: 'current-wallet',
+      getAddresses: vi.fn().mockResolvedValue([
+        { addressId: 'current', address: 'current-address', chain: 'USDC_BASE' },
+      ]),
+    });
+    rerender(<AssetDetailPage />);
+    await screen.findByText('Need USDC on Base?');
+    await act(async () => { finish(); });
+
+    expect(screen.getByTestId('qr-code')).toHaveTextContent('current-address');
+    expect(screen.getByText('Need USDC on Base?')).toBeInTheDocument();
+  });
+
+  it('rejects mixed networks before displaying any QR and retries without deriving', async () => {
+    const getAddresses = vi.fn().mockResolvedValue([
+      { addressId: 'one', address: 'one', chain: 'USDC_BASE' },
+      { addressId: 'two', address: 'two', chain: 'USDC_ETH' },
+    ]);
+    const { mockWallet } = renderUnlockedPage('USDC_BASE', { getAddresses });
+    fireEvent.click(screen.getByText('Receive'));
+    const retry = await screen.findByRole('button', { name: 'Retry address lookup' });
+    expect(screen.queryByTestId('qr-code')).toBeNull();
+    expect(screen.queryByTestId('address-display')).toBeNull();
+    expect(screen.queryByText(/Bitpont/)).toBeNull();
+    expect(screen.queryByText(/Generate .* Address/)).toBeNull();
+    getAddresses.mockResolvedValue([{ addressId: 'base', address: 'base-only', chain: 'USDC_BASE' }]);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('qr-code')).toHaveTextContent('base-only');
+    expect(screen.getByText('Need USDC on Base?')).toBeInTheDocument();
+    expect(mockWallet.deriveAddress).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { chain: 'USDC_BASE', name: 'USDC (Base)', warning: /Only send native USDC on Base/ },
+    { chain: 'BNB', name: 'BNB Smart Chain', warning: /Only send native BNB on BNB Smart Chain/ },
+  ])('shows the receiving network and warning for $chain', async ({ chain, name, warning }) => {
+    renderUnlockedPage(chain, {
+      getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address: 'address', chain }]),
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByTestId('qr-code');
+    expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a blank address', 'USDC_SOL', '   '],
+    ['a padded address', 'USDC_SOL', ' address '],
+    ['an empty address', 'USDC_SOL', ''],
+    ['a different token on the same network', 'USDT_SOL', 'address'],
+  ])('hides funding options for %s', async (_reason, chain, address) => {
+    renderUnlockedPage('USDC_SOL', {
+      getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', address, chain }]),
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByText(/Could not verify receive addresses/);
+    expect(screen.queryByTestId('address-display')).toBeNull();
+    expect(screen.queryByTestId('qr-code')).toBeNull();
+    expect(screen.queryByText(/Bitpont/)).toBeNull();
+  });
+
+  it.each(['resolves', 'rejects'])('keeps the new QR and links when the initial lookup %s late', async (outcome) => {
+    let finishInitial!: () => void;
+    const initial = new Promise<never[]>((resolve, reject) => {
+      finishInitial = () => outcome === 'resolves' ? resolve([]) : reject(new Error('timeout'));
+    });
+    const getAddresses = vi.fn().mockResolvedValue([]);
+    const { mockWallet } = renderUnlockedPage('ETH', { getAddresses });
+    getAddresses.mockReturnValueOnce(initial).mockResolvedValueOnce([
+      { addressId: 'new', address: 'new-eth-address', chain: 'ETH' },
+    ]);
+
+    fireEvent.click(screen.getByText('Receive'));
+    expect(screen.getByLabelText('Loading addresses')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Generate ETH Address'));
+    await screen.findByText('Need ETH on Ethereum?');
+    expect(mockWallet.deriveAddress).toHaveBeenCalledWith('ETH');
+    await act(async () => {
+      finishInitial();
+    });
+
+    expect(screen.getByTestId('qr-code')).toHaveTextContent('new-eth-address');
+    expect(screen.getByText('Need ETH on Ethereum?')).toBeInTheDocument();
+  });
+
+  it('hides funding options when no receive address exists', async () => {
+    renderUnlockedPage('ETH', { getAddresses: vi.fn().mockResolvedValue([]) });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByText(/No ETH addresses yet/);
+    expect(screen.queryByText(/Bitpont/)).toBeNull();
+  });
+
+  it('does not offer Solana routes for an address on another network', async () => {
+    renderUnlockedPage('USDC_SOL', { getBalances: vi.fn().mockResolvedValue([]) });
+    fireEvent.click(screen.getByText('Receive'));
+    await screen.findByText(/Could not verify receive addresses/);
+    expect(screen.queryByTestId('qr-code')).toBeNull();
+    expect(screen.queryByText('Need USDC on Solana?')).toBeNull();
+  });
+
   it('should show addresses for the chain', async () => {
     renderUnlockedPage('BTC');
 
@@ -894,6 +1075,7 @@ describe('AssetDetailPage – Receive tab', () => {
       const displays = screen.getAllByTestId('address-display');
       expect(displays.length).toBeGreaterThanOrEqual(1);
     });
+    expect(screen.queryByText('Need USDC on Solana?')).toBeNull();
   });
 
   it('should show QR codes for addresses', async () => {
