@@ -17,6 +17,7 @@ import { decryptWithPassword } from '@/lib/web-wallet/client-crypto';
 import { getActiveWallet } from '@/lib/web-wallet/wallet-registry';
 import type { WalletChain } from '@/lib/web-wallet/identity';
 import { isValidChain } from '@/lib/web-wallet/identity';
+import { recordReceiveBalance } from '@/lib/web-wallet/receive-balance';
 import { checkSpendable, maxSpendable } from '@/lib/web-wallet/spendable';
 import type { TransactionListOptions } from '@/lib/wallet-sdk/types';
 import { SUPPORTED_FIAT_CURRENCIES, type FiatCurrency } from '@/lib/web-wallet/settings';
@@ -1639,8 +1640,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
       const balances = await wallet.getBalances({ chain, refresh: true });
       const map = new Map<string, string>();
       for (const b of balances) {
-        const key = `${b.chain}:${b.address}`;
-        map.set(key, b.balance);
+        if (b.chain === chain) recordReceiveBalance(map, b);
       }
       balancesRef.current = map;
     } catch (err: unknown) {
@@ -1658,19 +1658,12 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
     try {
       const balances = await wallet.getBalances({ chain, refresh: true });
       for (const b of balances) {
-        const key = `${b.chain}:${b.address}`;
-        const previous = balancesRef.current.get(key);
-        if (previous !== undefined) {
-          const prevAmount = parseFloat(previous);
-          const newAmount = parseFloat(b.balance);
-          if (newAmount > prevAmount && newAmount > 0) {
-            const depositAmount = (newAmount - prevAmount).toString();
-            console.log(`[AssetReceive] Deposit detected: ${depositAmount} ${b.chain} at ${b.address.slice(0, 8)}...${b.address.slice(-4)}`);
-            setDeposit({ address: b.address, amount: depositAmount });
-            return;
-          }
+        if (b.chain !== chain) continue;
+        const amount = recordReceiveBalance(balancesRef.current, b);
+        if (amount !== null) {
+          setDeposit({ address: b.address, amount });
+          return;
         }
-        balancesRef.current.set(key, b.balance);
       }
     } catch (err: unknown) {
       console.error('Deposit check failed:', err);
@@ -1748,7 +1741,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
               </svg>
             </div>
             <div>
-              <p className="text-sm font-semibold text-green-400">Deposit Received!</p>
+              <p className="text-sm font-semibold text-green-400">Balance increased</p>
               <p className="text-xs text-green-300/80">+{deposit.amount} {chainSymbol}</p>
             </div>
           </div>
