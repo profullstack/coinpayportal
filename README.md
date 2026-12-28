@@ -15,11 +15,11 @@ CoinPay is a payment gateway that lets merchants accept crypto, Lightning, and c
 ## 🌟 Features
 
 ### 💰 Multi-Chain Payments
-- **7 blockchains**: Bitcoin, Bitcoin Cash, Ethereum, Polygon, Solana, USDC (ETH/POL/SOL/Base)
+- **11 blockchains**: Bitcoin, Bitcoin Cash, Ethereum, Polygon, Solana, Dogecoin, XRP, Cardano, BNB Chain, Nano (XNO), Akash, plus USDC (ETH/POL/SOL/Base) and USDT (ETH/POL/SOL/Tron)
 - **Forwarded to merchant wallets**: Payments are received at a CoinPay-derived address and forwarded to the merchant's own wallet; CoinPay holds that key until the forward confirms
 - **Real-time processing**: Instant payment detection, with forwarding attempted every minute
 - **0.5% platform fee**: Automatically deducted during forwarding
-- **QR codes**: BIP21/EIP-681/Solana Pay URIs for one-tap wallet opens
+- **QR codes**: BIP21/EIP-681/Solana Pay URIs and `nano:` URIs (amount in raw) for one-tap wallet opens
 - **Webhook notifications**: Real-time payment callbacks
 
 ### ⚡ Lightning Network (BOLT12)
@@ -30,7 +30,7 @@ CoinPay is a payment gateway that lets merchants accept crypto, Lightning, and c
 
 ### 🔐 Escrow Service
 - **Trustless escrow**: Hold funds until both parties are satisfied
-- **Multi-chain**: BTC, ETH, POL, SOL escrow support
+- **Multi-chain**: BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, NANO, AKT and USDC/USDT escrow support
 - **Token-based auth**: No accounts needed — unique tokens for each party
 - **Recurring escrow**: Automated periodic escrow creation (subscriptions, rent, etc.)
 - **Auto-refund**: Expired funded escrows automatically refunded on-chain
@@ -39,7 +39,7 @@ CoinPay is a payment gateway that lets merchants accept crypto, Lightning, and c
 
 ### 💳 Non-Custodial Web Wallet
 - **No signup, no KYC**: Create a wallet instantly in the browser
-- **Multi-chain**: BTC, ETH, SOL, POL, BCH + USDC addresses
+- **Multi-chain**: BTC, BCH, ETH, POL, SOL, DOGE, XRP, ADA, BNB, NANO (XNO), AKT, Lightning + USDC/USDT addresses
 - **Client-side encryption**: Private keys never leave the browser
 - **Send & receive**: Full transaction support across all chains
 - **Seed phrase backup**: Standard BIP-39 mnemonic with encrypted export
@@ -48,7 +48,7 @@ CoinPay is a payment gateway that lets merchants accept crypto, Lightning, and c
 
 ### ⚡ x402 Payment Protocol
 - **HTTP-native machine payments**: Paywall any API route with HTTP 402
-- **Multi-chain facilitator**: The only x402 implementation supporting BTC, ETH, SOL, POL, BCH, USDC (4 chains), Lightning, and Stripe
+- **Multi-chain facilitator**: The only x402 implementation supporting BTC, ETH, SOL, POL, BCH, Nano (XNO), USDC (4 chains), Lightning, and Stripe
 - **SDK middleware**: Express/Next.js middleware — set a USD price, buyers pick their chain
 - **Client library**: `x402fetch()` wraps `fetch()` — handles 402 → pay → retry automatically
 - **Facilitator API**: `/api/x402/verify` and `/api/x402/settle` endpoints
@@ -123,12 +123,14 @@ BITCOIN_RPC_URL=https://your-bitcoin-rpc
 ETHEREUM_RPC_URL=https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY
 POLYGON_RPC_URL=https://polygon-mainnet.g.alchemy.com/v2/YOUR_KEY
 SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
+NANO_RPC_URL=https://your-nano-node-rpc
 
 # Platform Fee Wallets
 PLATFORM_FEE_WALLET_BTC=your_btc_address
 PLATFORM_FEE_WALLET_ETH=your_eth_address
 PLATFORM_FEE_WALLET_POL=your_pol_address
 PLATFORM_FEE_WALLET_SOL=your_sol_address
+PLATFORM_FEE_WALLET_NANO=your_nano_address
 
 # System HD Wallet Seed Phrases (REQUIRED)
 # Generate each phrase with: node scripts/gen-mnemonic.mjs
@@ -137,6 +139,7 @@ SYSTEM_MNEMONIC_BTC="your twelve word bip39 mnemonic phrase goes here"
 SYSTEM_MNEMONIC_ETH="your twelve word bip39 mnemonic phrase goes here"
 SYSTEM_MNEMONIC_POL="your twelve word bip39 mnemonic phrase goes here"
 SYSTEM_MNEMONIC_SOL="your twelve word bip39 mnemonic phrase goes here"
+SYSTEM_MNEMONIC_NANO="your twelve word bip39 mnemonic phrase goes here"
 
 # Tatum API (exchange rates)
 TATUM_API_KEY=your_tatum_api_key
