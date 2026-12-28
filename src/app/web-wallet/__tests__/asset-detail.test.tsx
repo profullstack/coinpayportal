@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import AssetDetailPage from '../asset/[chain]/page';
 
 // ── Navigation mocks ──
@@ -947,6 +947,37 @@ describe('AssetDetailPage – Receive tab', () => {
       expect(screen.queryByText(/Bitpont/)).toBeNull();
     }
   );
+
+  it.each([
+    ['wallet', 'USDC_BASE', 'previous-wallet'],
+    ['network', 'USDC_ETH', 'current-wallet'],
+  ])('ignores a late address response after a %s change', async (_, chain, walletId) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const { rerender, mockWallet } = renderUnlockedPage(chain, {
+      walletId,
+      getAddresses: vi.fn().mockImplementation(async () => {
+        await pending;
+        return [{ addressId: 'old', address: 'old-address', chain }];
+      }),
+    });
+    fireEvent.click(screen.getByText('Receive'));
+    expect(mockWallet.getAddresses).toHaveBeenCalledWith({ chain });
+
+    mockParams = { chain: 'USDC_BASE' };
+    mockState.wallet = createMockWallet({
+      walletId: 'current-wallet',
+      getAddresses: vi.fn().mockResolvedValue([
+        { addressId: 'current', address: 'current-address', chain: 'USDC_BASE' },
+      ]),
+    });
+    rerender(<AssetDetailPage />);
+    await screen.findByText('Need USDC on Base?');
+    await act(async () => { finish(); });
+
+    expect(screen.getByTestId('qr-code')).toHaveTextContent('current-address');
+    expect(screen.getByText('Need USDC on Base?')).toBeInTheDocument();
+  });
 
   it('hides funding options when address networks are mixed', async () => {
     renderUnlockedPage('USDC_BASE', {

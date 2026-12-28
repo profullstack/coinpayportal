@@ -663,7 +663,7 @@ function AssetDetailView({ chain }: { chain: WalletChain }) {
           <SendTab chain={chain} onSuccess={fetchBalance} onSwitchToReceive={() => setActiveTab('receive')} />
         )}
         {activeTab === 'receive' && (
-          <ReceiveTab chain={chain} />
+          <ReceiveTab key={`${wallet?.walletId}:${chain}`} chain={chain} />
         )}
         {activeTab === 'history' && (
           <HistoryTab chain={chain} />
@@ -1842,7 +1842,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
 
       {market && !deposit && !error && !isLoading && !isDeriving && addresses.length > 0 &&
         addresses.every((entry) => entry.chain === chain && entry.address?.trim()) && (
-          <ReceiveOptions key={chain} market={market} />
+          <ReceiveOptions market={market} />
         )}
 
       {error && (
