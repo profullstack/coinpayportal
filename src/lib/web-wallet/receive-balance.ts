@@ -1,13 +1,18 @@
 import type { Balance } from '../wallet-sdk/types';
 import { chainDecimals, formatUnits, toUnits } from './spendable';
 
+export interface ReceiveObservation {
+  units: bigint;
+  time: number;
+}
+
 /**
  * Track an address's last valid balance. Only report a positive change
  * between two observations, in the display units of the selected asset.
  */
 export function recordReceiveBalance(
-  balances: Map<string, string>,
-  { chain, address, balance }: Pick<Balance, 'chain' | 'address' | 'balance'>,
+  balances: Map<string, ReceiveObservation>,
+  { chain, address, balance, updatedAt }: Balance,
 ): string | null {
   // Bound exponent expansion in toUnits before processing a wallet response.
   if (typeof balance !== 'string' || /^\s*-|[eE][+-]?\d{4,}/.test(balance)) return null;
@@ -17,9 +22,10 @@ export function recordReceiveBalance(
 
   const key = `${chain}:${address}`;
   const previous = balances.get(key);
-  balances.set(key, balance);
-  if (previous === undefined) return null;
+  // A refresh failure can return a cached value, even with refresh enabled.
+  const time = Date.parse(updatedAt);
+  if (!Number.isFinite(time) || (previous && time <= previous.time)) return null;
 
-  const before = toUnits(previous, decimals);
-  return before !== null && current > before ? formatUnits(current - before, decimals) : null;
+  balances.set(key, { units: current, time });
+  return previous && current > previous.units ? formatUnits(current - previous.units, decimals) : null;
 }

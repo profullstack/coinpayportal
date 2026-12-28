@@ -17,7 +17,7 @@ import { decryptWithPassword } from '@/lib/web-wallet/client-crypto';
 import { getActiveWallet } from '@/lib/web-wallet/wallet-registry';
 import type { WalletChain } from '@/lib/web-wallet/identity';
 import { isValidChain } from '@/lib/web-wallet/identity';
-import { recordReceiveBalance } from '@/lib/web-wallet/receive-balance';
+import { recordReceiveBalance, type ReceiveObservation } from '@/lib/web-wallet/receive-balance';
 import { checkSpendable, maxSpendable } from '@/lib/web-wallet/spendable';
 import type { TransactionListOptions } from '@/lib/wallet-sdk/types';
 import { SUPPORTED_FIAT_CURRENCIES, type FiatCurrency } from '@/lib/web-wallet/settings';
@@ -1603,9 +1603,6 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
   const [deposit, setDeposit] = useState<{ address: string; amount: string } | null>(null);
   const [redirectCountdown, setRedirectCountdown] = useState(0);
 
-  const balancesRef = useRef<Map<string, string>>(new Map());
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
   const chainSymbol = CHAIN_SYMBOLS[chain] || chain;
 
   const fetchAddresses = useCallback(async () => {
@@ -1633,59 +1630,45 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
     fetchAddresses();
   }, [fetchAddresses]);
 
-  // Initialize baseline balances
-  const initializeBalances = useCallback(async () => {
-    if (!wallet || addresses.length === 0) return;
-    try {
-      const balances = await wallet.getBalances({ chain, refresh: true });
-      const map = new Map<string, string>();
-      for (const b of balances) {
-        if (b.chain === chain) recordReceiveBalance(map, b);
-      }
-      balancesRef.current = map;
-    } catch (err: unknown) {
-      console.error('Failed to initialize balances:', err);
-    }
-  }, [wallet, addresses, chain]);
-
+  // Keep the baseline and all pending reads local to the visible Receive view.
   useEffect(() => {
-    initializeBalances();
-  }, [initializeBalances]);
+    if (!wallet || isLoading || deposit || addresses.length === 0) return;
+    const visible = new Set(addresses.filter((a) => a.chain === chain).map((a) => a.address));
+    if (visible.size === 0) return;
 
-  // Poll for deposits
-  const checkForDeposits = useCallback(async () => {
-    if (!wallet || addresses.length === 0 || deposit) return;
-    try {
-      const balances = await wallet.getBalances({ chain, refresh: true });
-      for (const b of balances) {
-        if (b.chain !== chain) continue;
-        const amount = recordReceiveBalance(balancesRef.current, b);
-        if (amount !== null) {
-          setDeposit({ address: b.address, amount });
-          return;
+    const balances = new Map<string, ReceiveObservation>();
+    let active = true;
+    let requested = 0;
+    let applied = 0;
+
+    const poll = async () => {
+      const request = ++requested;
+      try {
+        const rows = await wallet.getBalances({ chain, refresh: true });
+        if (!active || request <= applied) return;
+        applied = request;
+        for (const row of rows) {
+          if (row.chain !== chain || !visible.has(row.address)) continue;
+          const amount = recordReceiveBalance(balances, row);
+          if (amount !== null) {
+            active = false;
+            clearInterval(timer);
+            setDeposit({ address: row.address, amount });
+            return;
+          }
         }
-      }
-    } catch (err: unknown) {
-      console.error('Deposit check failed:', err);
-    }
-  }, [wallet, addresses, chain, deposit]);
-
-  useEffect(() => {
-    if (addresses.length === 0 || deposit) {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-      return;
-    }
-    pollRef.current = setInterval(checkForDeposits, DEPOSIT_POLL_MS);
-    return () => {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
+      } catch {
+        // Keep the last valid observation and try again on the next tick.
       }
     };
-  }, [addresses, checkForDeposits, deposit]);
+
+    const timer = setInterval(poll, DEPOSIT_POLL_MS);
+    void poll();
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [wallet, chain, addresses, isLoading, deposit]);
 
   // Redirect countdown after deposit
   useEffect(() => {

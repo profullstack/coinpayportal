@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { WalletChain } from './identity';
-import { recordReceiveBalance } from './receive-balance';
+import { recordReceiveBalance, type ReceiveObservation } from './receive-balance';
 
 describe('recordReceiveBalance', () => {
   function watcher() {
-    const balances = new Map<string, string>();
-    return (chain: WalletChain, balance: string, address = 'first') =>
-      recordReceiveBalance(balances, { chain, address, balance });
+    const balances = new Map<string, ReceiveObservation>();
+    let tick = 0;
+    return (chain: WalletChain, balance: string, address = 'first', updatedAt = new Date(++tick).toISOString()) =>
+      recordReceiveBalance(balances, { chain, address, balance, updatedAt });
   }
 
   it('displays the exact increase even when floating point would lose it', () => {
@@ -38,6 +39,19 @@ describe('recordReceiveBalance', () => {
     expect(read('ETH', '0.9')).toBeNull();
     expect(read('ETH', '1')).toBe('0.1');
     expect(read('ETH', '8.5', 'second')).toBe('0.5');
+  });
+
+  it('rejects repeated, stale and invalid observation times per address', () => {
+    const read = watcher();
+    const first = '2026-01-02T00:00:00Z';
+    const later = '2026-01-02T00:00:01Z';
+    expect(read('ETH', '1.000000000000000001', 'one', first)).toBeNull();
+    expect(read('ETH', '1', 'one', first)).toBeNull();
+    expect(read('ETH', '5', 'one', '2026-01-01T23:59:59Z')).toBeNull();
+    expect(read('ETH', '6', 'one', 'invalid')).toBeNull();
+    expect(read('ETH', '1.000000000000000001', 'one', later)).toBeNull();
+    expect(read('ETH', '1', 'two', first)).toBeNull();
+    expect(read('ETH', '1.000000000000000001', 'two', later)).toBe('0.000000000000000001');
   });
 
   it('ignores malformed readings without replacing the baseline', () => {
