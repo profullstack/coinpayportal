@@ -20,7 +20,7 @@ import { sendEmail } from '../email';
 
 type Client = { from: (table: string) => any };
 
-export const DAILY_STATS_TO = ['anthony@profullstack.com', 'preshy@profullstack.com'];
+export const DAILY_STATS_TO = ['anthony@profullstack.com'];
 export const DAILY_STATS_FROM =
   process.env.STATS_FROM_EMAIL || 'CoinPay Stats <stats@coinpayportal.com>';
 
