@@ -1177,6 +1177,51 @@ describe('AssetDetailPage – Receive tab', () => {
     });
   });
 
+  it('ignores late and unrelated balance reads before showing a real increase', async () => {
+    vi.useFakeTimers();
+    try {
+      const rows = (balance: string, tick: number, other = '0') => {
+        const updatedAt = new Date(tick).toISOString();
+        return [
+          { chain: 'BTC', address: 'shown', balance, updatedAt },
+          { chain: 'BTC', address: 'other', balance: other, updatedAt },
+          { chain: 'BCH', address: 'shown', balance: other, updatedAt },
+        ];
+      };
+      let finish!: (value: ReturnType<typeof rows>) => void;
+      const slow = new Promise<ReturnType<typeof rows>>((resolve) => { finish = resolve; });
+      const getBalances = vi.fn().mockResolvedValue([]);
+      const { unmount } = renderUnlockedPage('BTC', {
+        getAddresses: vi.fn().mockResolvedValue([{ addressId: 'one', chain: 'BTC', address: 'shown' }]),
+        getBalances,
+      });
+      // Let the initial Send tab finish loading before supplying Receive snapshots.
+      await act(async () => {});
+      getBalances.mockResolvedValueOnce(rows('1', 1))
+        .mockReturnValueOnce(slow)
+        .mockResolvedValueOnce(rows('1', 2))
+        .mockResolvedValueOnce(rows('1', 4, '1'))
+        .mockResolvedValueOnce(rows('1.00000001', 5, '1'));
+
+      await act(async () => { fireEvent.click(screen.getByText('Receive')); });
+      const tick = async () => {
+        await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      };
+      await tick();
+      await tick();
+      // The older request can finish last with a later server timestamp.
+      await act(async () => { finish(rows('0.5', 3)); });
+      await tick();
+      expect(screen.queryByText('Balance increased')).toBeNull();
+      expect(mockPush).not.toHaveBeenCalled();
+      await tick();
+      expect(screen.getByText('+0.00000001 BTC')).toBeInTheDocument();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should show loading state while fetching addresses', () => {
     const neverResolve = new Promise<never>(() => {});
     renderUnlockedPage('BTC', {
