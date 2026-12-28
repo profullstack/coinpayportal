@@ -1003,6 +1003,30 @@ describe('AssetDetailPage – Receive tab', () => {
     expect(screen.queryByText(/Bitpont/)).toBeNull();
   });
 
+  it.each(['resolves', 'rejects'])('keeps the new QR and links when the initial lookup %s late', async (outcome) => {
+    let finishInitial!: () => void;
+    const initial = new Promise<never[]>((resolve, reject) => {
+      finishInitial = () => outcome === 'resolves' ? resolve([]) : reject(new Error('timeout'));
+    });
+    const getAddresses = vi.fn().mockResolvedValue([]);
+    const { mockWallet } = renderUnlockedPage('ETH', { getAddresses });
+    getAddresses.mockReturnValueOnce(initial).mockResolvedValueOnce([
+      { addressId: 'new', address: 'new-eth-address', chain: 'ETH' },
+    ]);
+
+    fireEvent.click(screen.getByText('Receive'));
+    expect(screen.getByLabelText('Loading addresses')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Generate ETH Address'));
+    await screen.findByText('Need ETH on Ethereum?');
+    expect(mockWallet.deriveAddress).toHaveBeenCalledWith('ETH');
+    await act(async () => {
+      finishInitial();
+    });
+
+    expect(screen.getByTestId('qr-code')).toHaveTextContent('new-eth-address');
+    expect(screen.getByText('Need ETH on Ethereum?')).toBeInTheDocument();
+  });
+
   it('hides funding options when no receive address exists', async () => {
     renderUnlockedPage('ETH', { getAddresses: vi.fn().mockResolvedValue([]) });
     fireEvent.click(screen.getByText('Receive'));

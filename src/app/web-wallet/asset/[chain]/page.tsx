@@ -1665,6 +1665,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
   const [deposit, setDeposit] = useState<{ address: string; amount: string } | null>(null);
   const [redirectCountdown, setRedirectCountdown] = useState(0);
 
+  const addressRequestRef = useRef(0);
   const balancesRef = useRef<Map<string, string>>(new Map());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -1673,9 +1674,12 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
 
   const fetchAddresses = useCallback(async () => {
     if (!wallet) return;
+    // Generating an address can start a refresh while the initial lookup is pending.
+    const requestId = ++addressRequestRef.current;
     setIsLoading(true);
     try {
       const data = await wallet.getAddresses({ chain });
+      if (requestId !== addressRequestRef.current) return;
       setAddresses(
         data.map((a) => ({
           id: a.addressId,
@@ -1685,10 +1689,11 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         }))
       );
     } catch (err: unknown) {
+      if (requestId !== addressRequestRef.current) return;
       console.error('Failed to fetch addresses:', err);
       setAddresses([]);
     } finally {
-      setIsLoading(false);
+      if (requestId === addressRequestRef.current) setIsLoading(false);
     }
   }, [wallet, chain]);
 
