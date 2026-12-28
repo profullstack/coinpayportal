@@ -47,6 +47,8 @@ const EXPLORER_URLS: Record<string, string> = {
 
 const CHAIN_NAMES: Record<string, string> = {
   BTC: 'Bitcoin',
+  BNB: 'BNB Smart Chain',
+  USDC_BASE: 'USDC (Base)',
   BCH: 'Bitcoin Cash',
   ETH: 'Ethereum',
   POL: 'Polygon',
@@ -65,6 +67,8 @@ const CHAIN_NAMES: Record<string, string> = {
 
 const CHAIN_SYMBOLS: Record<string, string> = {
   BTC: 'BTC',
+  BNB: 'BNB',
+  USDC_BASE: 'USDC',
   BCH: 'BCH',
   ETH: 'ETH',
   POL: 'POL',
@@ -82,6 +86,8 @@ const CHAIN_SYMBOLS: Record<string, string> = {
 };
 
 const CHAIN_WARNINGS: Record<string, string> = {
+  BNB: 'Only send native BNB on BNB Smart Chain (BSC) to this address.',
+  USDC_BASE: 'Only send native USDC on Base to this address. USDbC and USDC on other networks are unsupported here.',
   BTC: 'Only send Bitcoin (BTC) to this address. Sending other assets will result in permanent loss.',
   BCH: 'Only send Bitcoin Cash (BCH) to this address. BTC and BCH addresses may look similar but are not compatible.',
   ETH: 'Only send Ethereum (ETH) or ERC-20 tokens to this address.',
@@ -1661,6 +1667,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
   const [addresses, setAddresses] = useState<WalletAddress[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isDeriving, setIsDeriving] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [error, setError] = useState('');
   const [deposit, setDeposit] = useState<{ address: string; amount: string } | null>(null);
   const [redirectCountdown, setRedirectCountdown] = useState(0);
@@ -1680,6 +1687,15 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
     try {
       const data = await wallet.getAddresses({ chain });
       if (requestId !== addressRequestRef.current) return;
+      // The QR, copy action and funding links must all use the selected asset.
+      if (data.some((entry) =>
+        entry?.chain !== chain || typeof entry.address !== 'string' || !entry.address || /\s/.test(entry.address)
+      )) {
+        setAddresses([]);
+        setLookupFailed(true);
+        return;
+      }
+      setLookupFailed(false);
       setAddresses(
         data.map((a) => ({
           id: a.addressId,
@@ -1692,6 +1708,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
       if (requestId !== addressRequestRef.current) return;
       console.error('Failed to fetch addresses:', err);
       setAddresses([]);
+      setLookupFailed(true);
     } finally {
       if (requestId === addressRequestRef.current) setIsLoading(false);
     }
@@ -1845,8 +1862,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
         </div>
       )}
 
-      {market && !deposit && !error && !isLoading && !isDeriving && addresses.length > 0 &&
-        addresses.every((entry) => entry.chain === chain && entry.address?.trim()) && (
+      {market && !deposit && !error && !lookupFailed && !isLoading && !isDeriving && addresses.length > 0 && (
           <ReceiveOptions market={market} />
         )}
 
@@ -1865,6 +1881,13 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
               <div className="h-5 w-full rounded bg-white/10" />
             </div>
           ))}
+        </div>
+      ) : lookupFailed ? (
+        <div className="space-y-2 rounded-xl border border-red-500/30 p-4" role="alert">
+          <p>Could not verify receive addresses for {CHAIN_NAMES[chain] || chain}.</p>
+          <button type="button" className="text-sm text-purple-300 underline" onClick={fetchAddresses}>
+            Retry address lookup
+          </button>
         </div>
       ) : addresses.length > 0 ? (
         <div className="space-y-3">
@@ -1897,7 +1920,7 @@ function ReceiveTab({ chain }: { chain: WalletChain }) {
       )}
 
       {/* Derive button */}
-      {!deposit && (
+      {!deposit && !lookupFailed && (
         <button
           onClick={handleDeriveAddress}
           disabled={isDeriving}
