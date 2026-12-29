@@ -129,6 +129,99 @@ describe('activateSubscriptionFromCheckoutSession', () => {
   });
 });
 
+describe('a discounted plan checkout', () => {
+  const discounted = (period: 'monthly' | 'yearly', amount: number, extra: Row = {}) =>
+    session({
+      amount,
+      metadata: {
+        type: 'subscription_payment',
+        plan_id: 'professional',
+        billing_period: period,
+        merchant_id: MERCHANT,
+        discount_code: 'STAY50',
+        discount_percent: 50,
+        list_price: period === 'yearly' ? 490 : 49,
+        ...extra,
+      },
+    });
+  const starter = () => [{ id: MERCHANT, subscription_plan_id: 'starter', subscription_status: 'active', subscription_ends_at: null }];
+
+  it('grants the full term for half the price, monthly and yearly', async () => {
+    const monthly = fakeDb({ checkout_sessions: [discounted('monthly', 24.5)], merchants: starter() });
+    expect(await activateSubscriptionFromCheckoutSession(monthly.db, SESSION)).toEqual({ activated: true });
+    expect(monthly.tables.merchants[0].subscription_plan_id).toBe('professional');
+    const monthDays = (Date.parse(monthly.tables.merchants[0].subscription_ends_at) - Date.now()) / 86_400_000;
+    expect(monthDays).toBeGreaterThan(27);
+    expect(monthDays).toBeLessThan(32);
+
+    const yearly = fakeDb({ checkout_sessions: [discounted('yearly', 245)], merchants: starter() });
+    expect(await activateSubscriptionFromCheckoutSession(yearly.db, SESSION)).toEqual({ activated: true });
+    const yearDays = (Date.parse(yearly.tables.merchants[0].subscription_ends_at) - Date.now()) / 86_400_000;
+    expect(yearDays).toBeGreaterThan(364);
+    expect(yearDays).toBeLessThan(367);
+  });
+
+  it('records the code and the list price with the grant', async () => {
+    const { db, tables } = fakeDb({ checkout_sessions: [discounted('monthly', 24.5)], merchants: starter() });
+    await activateSubscriptionFromCheckoutSession(db, SESSION);
+    expect(tables.subscription_history[0].metadata).toMatchObject({
+      amount: 24.5,
+      billing_period: 'monthly',
+      discount_code: 'STAY50',
+      discount_percent: 50,
+      list_price: 49,
+    });
+  });
+
+  it('refuses one that charged less than the discounted price', async () => {
+    for (const [period, amount] of [['monthly', 24.49], ['monthly', 1], ['yearly', 244.99], ['yearly', 24.5]] as const) {
+      const { db, tables } = fakeDb({ checkout_sessions: [discounted(period, amount)], merchants: starter() });
+      expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).reason).toBe('underpaid');
+      expect(tables.merchants[0].subscription_plan_id).toBe('starter');
+    }
+  });
+
+  it('prices from the table, not from the percentage in the metadata', async () => {
+    // Metadata claiming 99% off does not make one dollar enough.
+    const { db, tables } = fakeDb({
+      checkout_sessions: [discounted('monthly', 1, { discount_percent: 99, list_price: 1 })],
+      merchants: starter(),
+    });
+    expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).reason).toBe('underpaid');
+    expect(tables.merchants[0].subscription_plan_id).toBe('starter');
+  });
+
+  it('leaves the full price due for a code the table does not know', async () => {
+    const { db, tables } = fakeDb({
+      checkout_sessions: [discounted('monthly', 24.5, { discount_code: 'HALF' })],
+      merchants: starter(),
+    });
+    expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).reason).toBe('underpaid');
+    expect(tables.merchants[0].subscription_plan_id).toBe('starter');
+
+    // At the full price the unknown code changes nothing, and is not recorded.
+    const paidInFull = fakeDb({
+      checkout_sessions: [discounted('monthly', 49, { discount_code: 'HALF' })],
+      merchants: starter(),
+    });
+    expect(await activateSubscriptionFromCheckoutSession(paidInFull.db, SESSION)).toEqual({ activated: true });
+    expect(paidInFull.tables.subscription_history[0].metadata).not.toHaveProperty('discount_code');
+  });
+
+  it('still refuses half the price on a session without a discount code', async () => {
+    const { db, tables } = fakeDb({ checkout_sessions: [session({ amount: 24.5 })], merchants: starter() });
+    expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).reason).toBe('underpaid');
+    expect(tables.merchants[0].subscription_plan_id).toBe('starter');
+  });
+
+  it('is granted once, like any other plan checkout', async () => {
+    const { db, tables } = fakeDb({ checkout_sessions: [discounted('monthly', 24.5)], merchants: starter() });
+    expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).activated).toBe(true);
+    expect((await activateSubscriptionFromCheckoutSession(db, SESSION)).reason).toBe('already_activated');
+    expect(tables.subscription_history).toHaveLength(1);
+  });
+});
+
 describe('markCheckoutSessionPaidFromWebhook', () => {
   it('will not settle a session from a payment on a different business', async () => {
     const { db, tables } = fakeDb({

@@ -2,8 +2,11 @@
 
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import ExitOfferModal from '@/components/ExitOfferModal';
 import { safeReturnUrl } from '@/lib/payments/return-url';
 import type { CheckoutMethod } from '@/lib/checkout/methods';
+// Type only: nothing from the server-side module reaches the browser.
+import type { ExitOffer } from '@/lib/subscriptions/exit-offer';
 
 /**
  * Hosted checkout: the buyer picks any coin the merchant can receive, or
@@ -25,6 +28,8 @@ interface SessionView {
   success_url: string | null;
   cancel_url: string | null;
   paid_method: string | null;
+  /** Only on an open, full-price CoinPay plan checkout: the Back-button offer. */
+  offer?: ExitOffer | null;
 }
 
 const GROUPS: { key: CheckoutMethod['group']; title: string }[] = [
@@ -272,6 +277,7 @@ export default function HostedCheckoutPage({ params }: { params: Promise<{ id: s
         </div>
         <p className="mt-4 text-center text-xs text-gray-500">Secured by CoinPay</p>
       </div>
+      {session?.status === 'open' && session.offer && <ExitOfferModal offer={session.offer} />}
     </div>
   );
 }

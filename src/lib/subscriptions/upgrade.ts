@@ -8,6 +8,8 @@ import { countOpenSubscriptionCheckouts, createSubscriptionCheckout } from './ch
 import {
   MAX_PENDING_SUBSCRIPTION_CHECKOUTS,
   SUBSCRIPTION_PRICES,
+  getSubscriptionChargeCents,
+  getSubscriptionDiscount,
   getSubscriptionPrice,
   type BillingPeriod,
 } from './plans';
@@ -48,6 +50,10 @@ export const UPGRADE_ERRORS = {
   too_many_pending:
     'You already have too many unpaid subscription checkouts. Complete or let one expire before starting another.',
   email_needed: 'Your account needs a valid email address before you can upgrade',
+  discount_used:
+    'This discount has already been used on your account. Remove the code to continue at the regular price.',
+  discount_pending:
+    'You already have discounted checkouts open. Complete one, or let it expire, before starting another.',
 } as const;
 
 function refusal(code: keyof typeof UPGRADE_ERRORS, detail?: string): Error & { code: string } {
@@ -101,6 +107,10 @@ const defaults: UpgradeDeps = {
  * The amount is never taken from the page: createSubscriptionCheckout prices
  * the session from the price table. The page's total is only compared against
  * it, before anything is written and again on the session that was opened.
+ *
+ * A discount code is the same: only the code is passed on. What it takes off
+ * comes from the table (./plans.ts), and whether this merchant may still use
+ * it is decided by createSubscriptionCheckout.
  */
 export function upgradePay(overrides: Partial<UpgradeDeps> = {}) {
   const deps = { ...defaults, ...overrides };
@@ -109,8 +119,11 @@ export function upgradePay(overrides: Partial<UpgradeDeps> = {}) {
     if (!isPeriod(period)) throw new Error('Invalid billing period');
     const price = getSubscriptionPrice(UPGRADE_PLAN_ID, period);
     if (price === null) throw new Error('Unable to determine price for selected plan');
-    if (order.quantity !== 1 || order.code || order.totalCents !== Math.round(price * 100)) {
-      throw new Error(`amount mismatch: page ${order.totalCents}, plan ${Math.round(price * 100)}`);
+    const discount = order.code ? getSubscriptionDiscount(order.code, UPGRADE_PLAN_ID) : null;
+    // A code the table does not know prices to null, never to the full price.
+    const dueCents = getSubscriptionChargeCents(UPGRADE_PLAN_ID, period, order.code || undefined);
+    if (order.quantity !== 1 || dueCents === null || order.totalCents !== dueCents) {
+      throw new Error(`amount mismatch: page ${order.totalCents}, plan ${dueCents ?? Math.round(price * 100)}`);
     }
     const merchantId = order.account.id;
     if (!merchantId || order.account.guest) throw new Error('No signed-in merchant');
@@ -127,9 +140,12 @@ export function upgradePay(overrides: Partial<UpgradeDeps> = {}) {
       merchantId,
       planId: UPGRADE_PLAN_ID,
       billingPeriod: period,
+      ...(discount ? { discountCode: discount.code } : {}),
     });
     if (!result.success) {
       if (result.code === 'MISSING_CUSTOMER_EMAIL') throw refusal('email_needed');
+      if (result.code === 'DISCOUNT_USED') throw refusal('discount_used');
+      if (result.code === 'DISCOUNT_PENDING') throw refusal('discount_pending');
       throw new Error(result.error);
     }
     if (Math.round(result.session.amount * 100) !== order.totalCents) {
@@ -151,6 +167,12 @@ export function upgradeConfig(overrides: Partial<UpgradeDeps> = {}): CheckoutCon
     page: UPGRADE_PAGE,
     theme: 'dark',
     options: upgradeOptions(),
+    // Codes come from the price table (./plans.ts). This only prices the page;
+    // pay() and createSubscriptionCheckout check the code again.
+    discount: (code) => {
+      const found = getSubscriptionDiscount(code, UPGRADE_PLAN_ID);
+      return found ? { percent: found.percent, label: `${found.percent}% off` } : null;
+    },
     guarantee: '14-day money-back guarantee for new Professional subscriptions.',
     requireAccount: true,
     // Read at call time: behind nginx the Host header is internal.
@@ -186,6 +208,9 @@ export function upgradeSignInUrl(query: Record<string, string | string[] | undef
   if (isPeriod(option)) params.set('option', option);
   const source = one('source');
   if (source && /^[A-Za-z0-9_-]{1,64}$/.test(source)) params.set('source', source);
+  // Only a code the price table knows survives sign-in, spelled as the table has it.
+  const code = getSubscriptionDiscount(one('code'), UPGRADE_PLAN_ID);
+  if (code) params.set('code', code.code);
   const next = `${UPGRADE_PAGE}${params.size ? `?${params}` : ''}`;
   return `/login?redirect=${encodeURIComponent(next)}`;
 }

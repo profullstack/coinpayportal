@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { recordAuditEvent } from '@/lib/audit/log';
-import { billingBusinessId, getSubscriptionPrice, type BillingPeriod } from './plans';
+import {
+  billingBusinessId,
+  getSubscriptionChargeCents,
+  getSubscriptionDiscount,
+  getSubscriptionPrice,
+  type BillingPeriod,
+} from './plans';
 
 /**
  * Grant the plan a paid plan-checkout session bought.
@@ -16,6 +22,12 @@ import { billingBusinessId, getSubscriptionPrice, type BillingPeriod } from './p
  * is comes from the session row (`account_id`, written by createSubscriptionCheckout),
  * and the plan and period are checked against the price table and the amount
  * the session charged.
+ *
+ * A discounted session carries `discount_code` in its metadata (written by
+ * createSubscriptionCheckout). The amount it must have charged is then the
+ * price table's price less that code's discount, worked out here from the
+ * table again: the percentage in the metadata is never trusted, and a code the
+ * table does not know leaves the full price due.
  */
 export async function activateSubscriptionFromCheckoutSession(
   supabase: SupabaseClient,
@@ -42,8 +54,16 @@ export async function activateSubscriptionFromCheckoutSession(
     console.error(`[Subscriptions] session ${sessionId} has no valid merchant/plan`, { merchantId, planId, billingPeriod });
     return { activated: false, reason: 'invalid' };
   }
-  if (session.currency !== 'USD' || !(Number(session.amount) >= price)) {
-    console.error(`[Subscriptions] session ${sessionId} charged ${session.amount} ${session.currency}, plan costs ${price}`);
+  const discount = metadata.discount_code ? getSubscriptionDiscount(metadata.discount_code, planId) : null;
+  // What the session must have charged: the plan price, or the discounted
+  // price worked out in whole cents exactly as the session was priced.
+  const dueCents = getSubscriptionChargeCents(planId, billingPeriod, discount?.code);
+  const due = dueCents === null ? price : dueCents / 100;
+  if (session.currency !== 'USD' || !(Number(session.amount) >= due)) {
+    console.error(
+      `[Subscriptions] session ${sessionId} charged ${session.amount} ${session.currency}, plan costs ${due}` +
+        (metadata.discount_code ? ` (discount code ${String(metadata.discount_code)})` : '')
+    );
     return { activated: false, reason: 'underpaid' };
   }
 
@@ -110,6 +130,7 @@ export async function activateSubscriptionFromCheckoutSession(
       paid_method: session.paid_method,
       paid_reference: session.paid_reference,
       subscription_ends_at: endDate.toISOString(),
+      ...(discount ? { discount_code: discount.code, discount_percent: discount.percent, list_price: price } : {}),
     },
   });
 
@@ -129,6 +150,7 @@ export async function activateSubscriptionFromCheckoutSession(
       amount_paid: Number(session.amount),
       currency: session.currency,
       ends_at: endDate.toISOString(),
+      ...(discount ? { discount_code: discount.code, discount_percent: discount.percent, list_price: price } : {}),
     },
   });
 

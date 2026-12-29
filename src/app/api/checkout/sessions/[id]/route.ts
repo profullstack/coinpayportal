@@ -10,6 +10,7 @@ import {
   sessionReturnUrl,
   PAYPAL_METHOD,
 } from '@/lib/checkout/sessions';
+import { exitOfferForSession } from '@/lib/subscriptions/exit-offer';
 
 /**
  * GET /api/checkout/sessions/:id
@@ -68,6 +69,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       paid_at: session.paid_at,
       paid_method: session.paid_method,
     };
+
+    // CoinPay's own plan checkout, still open and at full price: what the
+    // hosted page offers when the buyer presses Back. Null for every other
+    // session, without a query (see exitOfferForSession).
+    const offer = await exitOfferForSession(supabase, session);
+    if (offer) view.offer = offer;
 
     // Owner view.
     const authHeader = request.headers.get('authorization');
