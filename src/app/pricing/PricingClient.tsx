@@ -1,0 +1,427 @@
+'use client';
+
+import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
+import { authFetch } from '@/lib/auth/client';
+// Type only: nothing from the server-side plans module reaches the browser.
+import type { PublicPlan } from '@/lib/subscriptions/public-plans';
+
+type Plan = PublicPlan;
+
+interface Entitlements {
+  plan: {
+    id: string;
+    name: string;
+  };
+  usage: {
+    transactions_this_month: number;
+    transaction_limit: number | null;
+    transactions_remaining: number | null;
+    is_unlimited: boolean;
+  };
+  status: string;
+}
+
+interface PricingClientProps {
+  /**
+   * The plans, loaded on the server by /pricing (page.tsx) so they are in the
+   * HTML it sends. Missing, null or empty when that load failed: the plans are
+   * then fetched here from /api/subscription-plans, as before.
+   */
+  initialPlans?: Plan[] | null;
+}
+
+export default function PricingClient({ initialPlans }: PricingClientProps) {
+  const serverPlans = initialPlans && initialPlans.length > 0 ? initialPlans : null;
+  const [plans, setPlans] = useState<Plan[]>(serverPlans ?? []);
+  const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
+  // With plans from the server there is nothing to wait for: the cards render
+  // at once and the signed-in state fills in when the entitlements arrive.
+  const [loading, setLoading] = useState(serverPlans === null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'yearly'>('monthly');
+  const [justUpgraded, setJustUpgraded] = useState(false);
+  // Decided once, from what the server sent: only a page that arrived without
+  // plans fetches them.
+  const mustFetchPlans = useRef(serverPlans === null);
+
+  useEffect(() => {
+    if (mustFetchPlans.current) fetchPlans();
+    checkAuth();
+    try {
+      // Back from a paid plan checkout (its success_url).
+      setJustUpgraded(new URLSearchParams(window.location.search).get('upgraded') === '1');
+    } catch {
+      // no window.location in some test environments
+    }
+  }, []);
+
+  const fetchPlans = async () => {
+    try {
+      const response = await fetch('/api/subscription-plans');
+      const data = await response.json();
+      if (data.success) {
+        setPlans(data.plans);
+      }
+    } catch (err) {
+      console.error('Failed to fetch plans:', err);
+    }
+  };
+
+  const checkAuth = async () => {
+    try {
+      // Don't pass router - this is a public page, don't redirect on missing/expired token
+      const result = await authFetch('/api/entitlements', {});
+      if (!result) {
+        setIsAuthenticated(false);
+        setLoading(false);
+        return;
+      }
+
+      const { data } = result;
+      if (data.success) {
+        setEntitlements(data.entitlements);
+        setIsAuthenticated(true);
+      }
+    } catch (err) {
+      console.error('Failed to fetch entitlements:', err);
+    }
+    setLoading(false);
+  };
+
+  const getFeatureList = (plan: Plan) => {
+    const features = [];
+    const isProfessional = plan.id === 'professional';
+
+    // Platform fee - highlight the 50% savings on Professional
+    if (isProfessional) {
+      features.push({ name: '0.5% platform fee (50% less!)', included: true });
+    } else {
+      features.push({ name: '1% platform fee', included: true });
+    }
+
+    if (plan.limits.is_unlimited) {
+      features.push({ name: 'Unlimited transactions', included: true });
+    } else {
+      features.push({ name: `Up to ${plan.limits.monthly_transactions} transactions/month`, included: true });
+    }
+
+    features.push({ name: 'All supported blockchains', included: plan.features.all_chains_supported });
+    features.push({ name: 'Basic API access', included: plan.features.basic_api_access });
+    features.push({ name: 'Advanced analytics', included: plan.features.advanced_analytics });
+    features.push({ name: 'Custom webhooks', included: plan.features.custom_webhooks });
+    features.push({ name: 'White-label option', included: plan.features.white_label });
+    features.push({ name: 'Priority support', included: plan.features.priority_support });
+    if (isProfessional) {
+      features.push({ name: 'Automated Invoicing (Coming Soon)', included: true });
+    }
+
+    return features;
+  };
+
+  const getCurrentPlanId = () => entitlements?.plan?.id || null;
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500 mx-auto"></div>
+          <p className="mt-4 text-gray-400">Loading plans...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto">
+        {/* Header */}
+        <div className="text-center mb-12">
+          <h1 className="text-4xl font-extrabold text-white sm:text-5xl">
+            Simple, Transparent Pricing
+          </h1>
+          <p className="mt-4 text-xl text-gray-400 max-w-2xl mx-auto">
+            Choose the plan that's right for your business. Start free and upgrade as you grow.
+          </p>
+          <p className="mt-2 text-sm text-gray-500">
+            Platform fees: <span className="font-semibold text-gray-300">1% on Starter</span>, <span className="font-semibold text-green-400">0.5% on Professional</span> (50% savings!). Blockchain network fees are additional.
+          </p>
+        </div>
+
+        {/* Current Plan Banner (for authenticated users) */}
+        {isAuthenticated && entitlements && (
+          <div className="mb-8 bg-purple-500/10 border border-purple-500/30 rounded-lg p-4 max-w-2xl mx-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-purple-400 font-medium">Current Plan</p>
+                <p className="text-lg font-semibold text-white">{entitlements.plan.name}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm text-purple-400">This Month's Usage</p>
+                <p className="text-lg font-semibold text-white">
+                  {entitlements.usage.transactions_this_month}
+                  {entitlements.usage.is_unlimited ? '' : ` / ${entitlements.usage.transaction_limit}`}
+                  {' '}transactions
+                </p>
+              </div>
+            </div>
+            {!entitlements.usage.is_unlimited && entitlements.usage.transactions_remaining !== null && (
+              <div className="mt-3">
+                <div className="w-full bg-purple-500/20 rounded-full h-2">
+                  <div 
+                    className="bg-purple-500 h-2 rounded-full transition-all duration-300"
+                    style={{ 
+                      width: `${Math.min(100, (entitlements.usage.transactions_this_month / (entitlements.usage.transaction_limit || 1)) * 100)}%` 
+                    }}
+                  ></div>
+                </div>
+                <p className="text-xs text-purple-400 mt-1">
+                  {entitlements.usage.transactions_remaining} transactions remaining this month
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Billing Period Toggle */}
+        <div className="flex justify-center mb-8">
+          <div className="bg-white/5 p-1 rounded-lg inline-flex border border-white/10">
+            <button
+              onClick={() => setBillingPeriod('monthly')}
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+                billingPeriod === 'monthly'
+                  ? 'bg-white/10 text-white shadow'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              onClick={() => setBillingPeriod('yearly')}
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+                billingPeriod === 'yearly'
+                  ? 'bg-white/10 text-white shadow'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Yearly
+              <span className="ml-1 text-green-600 text-xs font-semibold">Save 17%</span>
+            </button>
+          </div>
+        </div>
+
+        {justUpgraded && (
+          <div className="mb-8 max-w-2xl mx-auto rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-200" data-testid="upgrade-success">
+            Payment received. Your Professional plan is active.
+          </div>
+        )}
+
+        {/* Pricing Cards */}
+        <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+          {plans.map((plan) => {
+            const isCurrentPlan = getCurrentPlanId() === plan.id;
+            const isProfessional = plan.id === 'professional';
+            const price = billingPeriod === 'yearly' && plan.pricing.yearly 
+              ? plan.pricing.yearly / 12 
+              : plan.pricing.monthly;
+            
+            return (
+              <div
+                key={plan.id}
+                className={`relative rounded-2xl overflow-hidden ${
+                  isProfessional ? 'bg-gradient-to-br from-purple-500/20 to-pink-500/20 border-2 border-purple-500' : 'bg-white/5 border border-white/10'
+                } backdrop-blur-sm`}
+              >
+                {/* Popular Badge */}
+                {isProfessional && (
+                  <div className="absolute top-0 right-0 bg-gradient-to-r from-purple-500 to-pink-500 text-white text-xs font-semibold px-3 py-1 rounded-bl-lg">
+                    MOST POPULAR
+                  </div>
+                )}
+
+                <div className="p-8">
+                  {/* Plan Name */}
+                  <h3 className="text-2xl font-bold text-white">{plan.name}</h3>
+                  <p className="mt-2 text-gray-400">{plan.description}</p>
+
+                  {/* Price */}
+                  <div className="mt-6">
+                    <div className="flex items-baseline">
+                      <span className="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-400">
+                        {/* One text node, so the server HTML reads "$49" unbroken. */}
+                        {`$${price.toFixed(0)}`}
+                      </span>
+                      <span className="ml-1 text-gray-500">/month</span>
+                    </div>
+                    {billingPeriod === 'yearly' && plan.pricing.yearly && (
+                      <p className="text-sm text-gray-400 mt-1">
+                        Billed annually (${plan.pricing.yearly}/year)
+                      </p>
+                    )}
+                    {plan.pricing.monthly === 0 && (
+                      <p className="text-sm text-green-400 font-medium mt-1">
+                        Free forever
+                      </p>
+                    )}
+                  </div>
+
+                  {/* CTA Button */}
+                  <div className="mt-8">
+                    {isCurrentPlan ? (
+                      <button
+                        disabled
+                        className="w-full py-3 px-4 rounded-lg font-semibold bg-white/5 text-gray-500 cursor-not-allowed border border-white/10"
+                      >
+                        Current Plan
+                      </button>
+                    ) : isProfessional ? (
+                      <Link
+                        href={`/upgrade?plan=${billingPeriod}&source=pricing`}
+                        prefetch={false}
+                        className="block w-full py-3 px-4 rounded-lg font-semibold text-center bg-gradient-to-r from-purple-500 to-pink-500 text-white hover:from-purple-400 hover:to-pink-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition-colors shadow-lg shadow-purple-500/30"
+                      >
+                        Upgrade to Professional
+                      </Link>
+                    ) : isAuthenticated ? (
+                      <button
+                        disabled
+                        className="w-full py-3 px-4 rounded-lg font-semibold bg-white/5 text-gray-500 cursor-not-allowed border border-white/10"
+                      >
+                        Contact Support to Downgrade
+                      </button>
+                    ) : (
+                      <Link
+                        href="/signup"
+                        className="block w-full py-3 px-4 rounded-lg font-semibold text-center bg-white/10 text-white border border-white/20 hover:bg-white/20 transition-colors"
+                      >
+                        Get Started Free
+                      </Link>
+                    )}
+                  </div>
+
+                  {/* Features List */}
+                  <div className="mt-8">
+                    <h4 className="text-sm font-semibold text-gray-300 uppercase tracking-wide">
+                      What's included
+                    </h4>
+                    <ul className="mt-4 space-y-3">
+                      {getFeatureList(plan).map((feature, index) => (
+                        <li key={index} className="flex items-start">
+                          {feature.included ? (
+                            <svg
+                              className="h-5 w-5 text-purple-400 flex-shrink-0"
+                              fill="none"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="2"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                            >
+                              <path d="M5 13l4 4L19 7"></path>
+                            </svg>
+                          ) : (
+                            <svg
+                              className="h-5 w-5 text-gray-300 flex-shrink-0"
+                              fill="none"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="2"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                            >
+                              <path d="M6 18L18 6M6 6l12 12"></path>
+                            </svg>
+                          )}
+                          <span className={`ml-3 text-sm ${feature.included ? 'text-gray-300' : 'text-gray-600'}`}>
+                            {feature.name}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* FAQ Section */}
+        <div className="mt-16 max-w-3xl mx-auto">
+          <h2 className="text-2xl font-bold text-white text-center mb-8">
+            Frequently Asked Questions
+          </h2>
+          <div className="space-y-6">
+            <div className="bg-white/5 rounded-lg border border-white/10 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                What happens when I reach my transaction limit?
+              </h3>
+              <p className="mt-2 text-gray-400">
+                On the Starter plan, you can process up to 100 transactions per month. 
+                When you reach this limit, you'll need to upgrade to Professional for 
+                unlimited transactions. We'll notify you when you're approaching your limit.
+              </p>
+            </div>
+            <div className="bg-white/5 rounded-lg border border-white/10 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                Can I cancel my subscription anytime?
+              </h3>
+              <p className="mt-2 text-gray-400">
+                Yes! You can cancel your Professional subscription at any time. 
+                You'll continue to have access to Professional features until the 
+                end of your billing period.
+              </p>
+            </div>
+            <div className="bg-white/5 rounded-lg border border-white/10 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                What payment methods do you accept?
+              </h3>
+              <p className="mt-2 text-gray-400">
+                Every coin CoinPay supports, including USDC and USDT stablecoins on
+                Polygon, Solana, Base and Ethereum, plus Bitcoin, Ethereum, Solana and
+                more, or PayPal. You pick on the checkout page, monthly or yearly.
+              </p>
+            </div>
+            <div className="bg-white/5 rounded-lg border border-white/10 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                Do you offer refunds?
+              </h3>
+              <p className="mt-2 text-gray-400">
+                We offer a 14-day money-back guarantee for new Professional subscriptions.
+                If you're not satisfied, contact our support team within 14 days of
+                your upgrade for a full refund.
+              </p>
+            </div>
+            <div className="bg-white/5 rounded-lg border border-white/10 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                What about blockchain network fees?
+              </h3>
+              <p className="mt-2 text-gray-400">
+                Blockchain network fees (also called "gas fees" on Ethereum or "transaction fees" on other networks)
+                are charged by the blockchain network itself, not by CoinPay. These fees vary based on network
+                congestion and are deducted from the payment amount when funds are forwarded to your wallet.
+                Network fees are typically very small (fractions of a cent to a few dollars depending on the blockchain).
+              </p>
+              <ul className="mt-3 text-sm text-gray-400 space-y-1">
+                <li className="text-gray-400">• <strong className="text-gray-300">Solana:</strong> ~$0.00025 per transaction</li>
+                <li className="text-gray-400">• <strong className="text-gray-300">Polygon:</strong> ~$0.001-0.01 per transaction</li>
+                <li className="text-gray-400">• <strong className="text-gray-300">Ethereum:</strong> ~$0.50-5.00 per transaction (varies with congestion)</li>
+                <li className="text-gray-400">• <strong className="text-gray-300">Bitcoin:</strong> ~$0.50-3.00 per transaction (varies with congestion)</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        {/* Contact Section */}
+        <div className="mt-16 text-center">
+          <p className="text-gray-400">
+            Need a custom plan for your enterprise?{' '}
+            <Link href="/contact" className="text-purple-400 font-semibold hover:text-purple-300">
+              Contact our sales team
+            </Link>
+          </p>
+        </div>
+      </div>
+
+    </div>
+  );
+}
