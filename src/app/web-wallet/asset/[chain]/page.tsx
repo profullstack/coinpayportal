@@ -1957,8 +1957,10 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
       } else {
         // A new deposit can shift an already visible row onto the next page.
         setTransactions((prev) => {
-          const seen = new Set(prev.map((tx) => tx.id));
-          return [...prev, ...mapped.filter((tx) => !seen.has(tx.id))];
+          // Replace overlapping rows in place so their latest status is visible.
+          const byId = new Map(prev.map((tx) => [tx.id, tx]));
+          for (const tx of mapped) byId.set(tx.id, tx);
+          return Array.from(byId.values());
         });
       }
       const end = offset + mapped.length;
