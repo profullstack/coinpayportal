@@ -23,6 +23,8 @@ describe('Payments Module', () => {
       expect(Blockchain.ETH).toBe('ETH');
       expect(Blockchain.POL).toBe('POL');
       expect(Blockchain.SOL).toBe('SOL');
+      expect(Blockchain.NANO).toBe('NANO');
+      expect(Blockchain.AKT).toBe('AKT');
     });
 
     it('should have all USDC variants', () => {
@@ -31,8 +33,12 @@ describe('Payments Module', () => {
       expect(Blockchain.USDC_SOL).toBe('USDC_SOL');
     });
 
-    it('should have 9 total blockchain types', () => {
-      expect(Object.keys(Blockchain)).toHaveLength(9);
+    // The whole list rather than a count: AKT (0.35.1) was added while this
+    // still said "9", and a bare length does not say which chain is new.
+    it('should list every blockchain type', () => {
+      expect(Object.keys(Blockchain)).toEqual([
+        'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'USDC_ETH', 'USDC_POL', 'USDC_SOL', 'NANO', 'AKT',
+      ]);
     });
   });
 

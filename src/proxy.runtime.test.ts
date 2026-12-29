@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
@@ -13,6 +13,27 @@ let server: ChildProcess;
 let baseUrl: string;
 let output = '';
 
+// A local import: `@/...` (src) or a relative path, in an import, an export
+// ... from, or a dynamic import(). Packages resolve through node_modules.
+const LOCAL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]((?:@\/|\.{1,2}\/)[^'"]+)['"]/g;
+
+/** Copies into the fixture every repository module `file` imports, and theirs. */
+async function copyLocalImports(file: string, seen = new Set<string>()): Promise<void> {
+  if (seen.has(file)) return;
+  seen.add(file);
+  const source = await readFile(join(root, file), 'utf8');
+  for (const [, spec] of source.matchAll(LOCAL_IMPORT)) {
+    const base = spec.startsWith('@/') ? join('src', spec.slice(2)) : join(dirname(file), spec);
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) {
+      if (!(await stat(join(root, candidate)).then((s) => s.isFile(), () => false))) continue;
+      await mkdir(dirname(join(fixture, candidate)), { recursive: true });
+      await cp(join(root, candidate), join(fixture, candidate));
+      await copyLocalImports(candidate, seen);
+      break;
+    }
+  }
+}
+
 // Run the repository's interception files through Next's actual discovery and
 // HTTP pipeline. Only downstream routes are fixtures, so tests never call a
 // blockchain provider or require payment/database credentials.
@@ -20,22 +41,23 @@ beforeAll(async () => {
   fixture = await mkdtemp(join(tmpdir(), 'coinpay-proxy-'));
   await symlink(join(root, 'node_modules'), join(fixture, 'node_modules'), 'dir');
   await mkdir(join(fixture, 'src/lib'), { recursive: true });
+  const entries: string[] = [];
   for (const dir of ['', 'src']) {
     for (const file of await readdir(join(root, dir))) {
       if (/^(middleware|proxy)\.[cm]?[jt]sx?$/.test(file)) {
         await cp(join(root, dir, file), join(fixture, dir, file));
+        entries.push(join(dir, file));
       }
     }
   }
-  // Every src/lib module the interception files import. A missing entry does
-  // not fail to compile here — the fixture app cannot resolve it, the proxy
-  // module fails to load, and EVERY request answers 500, which is how this
-  // test earns its keep.
-  for (const file of ['explorer-abuse.ts', 'explorer-identity.ts', 'explorer-budget.ts', 'crawl-gateway.ts', 'cloud-gate.ts', 'explorer-gateway.ts', 'explorer-watch.ts', 'throttle.ts']) {
-    await cp(join(root, 'src/lib', file), join(fixture, 'src/lib', file));
-  }
-  await mkdir(join(fixture, 'src/lib/auth'), { recursive: true });
-  await cp(join(root, 'src/lib/auth/jwt.ts'), join(fixture, 'src/lib/auth/jwt.ts'));
+  // Every src module the interception files import, followed from the files
+  // themselves. This used to be a list kept by hand, and three imports added
+  // to src/proxy.ts without it left the test red for weeks. A module that is
+  // missed, or that cannot load in Next's pipeline, still does not fail to
+  // compile here — the fixture app cannot resolve it, the proxy module fails
+  // to load, and EVERY request answers 500, which is how this test earns its
+  // keep.
+  for (const entry of entries) await copyLocalImports(entry);
   await writeFile(join(fixture, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   await writeFile(join(fixture, 'next.config.mjs'), 'export default { agentRules: false };');
   await writeFile(join(fixture, 'tsconfig.json'), JSON.stringify({
