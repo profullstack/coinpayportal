@@ -541,7 +541,8 @@ export async function getTransactionHistory(
     .order('created_at', { ascending: false });
 
   if (!wantsLn) {
-    query = query.range(offset, offset + limit - 1);
+    // Keep transaction order stable when a batch shares a creation timestamp.
+    query = query.order('id', { ascending: false }).range(offset, offset + limit - 1);
   }
 
   if (options.chain) {
@@ -568,11 +569,14 @@ export async function getTransactionHistory(
   }
 
   const onchainTxs = ((data || []) as TransactionRecord[]);
+  // Chain-specific pages already have their range and filtered count from the database.
+  let paged = onchainTxs;
+  let total = count ?? onchainTxs.length;
 
   // Merge Lightning payments from ln_payments for this wallet.
   // We do this server-side so global history can show LN events too.
-  let lnTxs: TransactionRecord[] = [];
   if (wantsLn) {
+    let lnTxs: TransactionRecord[] = [];
     try {
       const { data: nodes } = await supabase
         .from('ln_nodes')
@@ -692,23 +696,22 @@ export async function getTransactionHistory(
     } catch (lnbitsTxError) {
       console.warn(`[Transactions] LNbits fallback failed for wallet ${walletId}:`, lnbitsTxError);
     }
+    const merged = [...onchainTxs, ...lnTxs].sort((a, b) => {
+      const ta = new Date(a.created_at || 0).getTime();
+      const tb = new Date(b.created_at || 0).getTime();
+      return tb - ta;
+    });
+    paged = merged.slice(offset, offset + limit);
+    total = merged.length;
   }
 
-  const merged = [...onchainTxs, ...lnTxs].sort((a, b) => {
-    const ta = new Date(a.created_at || 0).getTime();
-    const tb = new Date(b.created_at || 0).getTime();
-    return tb - ta;
-  });
-
-  const paged = merged.slice(offset, offset + limit);
-
-  console.log(`[Transactions] Loaded ${paged.length} of ${merged.length} transactions for wallet ${walletId}`);
+  console.log(`[Transactions] Loaded ${paged.length} of ${total} transactions for wallet ${walletId}`);
 
   return {
     success: true,
     data: {
       transactions: paged,
-      total: merged.length,
+      total,
       limit,
       offset,
     },
