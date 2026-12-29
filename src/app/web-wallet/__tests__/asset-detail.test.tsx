@@ -1456,6 +1456,69 @@ describe('AssetDetailPage – History tab', () => {
     });
   });
 
+  describe('Base USDC history pages', () => {
+    const txs = Array.from({ length: 41 }, (_, i) => ({
+      id: `tx-${i}`, txHash: `hash-${i}`, chain: 'USDC_BASE',
+      direction: 'incoming', status: 'confirmed', amount: String(i + 1),
+      createdAt: new Date(1700000000000 - i * 1000).toISOString(),
+    }));
+
+    it('stops at the exact end of a full page', async () => {
+      renderUnlockedPage('USDC_BASE', {
+        getTransactions: vi.fn().mockResolvedValue({ transactions: txs.slice(0, 20), total: 20 }),
+      });
+      fireEvent.click(screen.getByText('History'));
+      expect(await screen.findAllByTestId('tx-item')).toHaveLength(20);
+      expect(screen.queryByText('Load more')).toBeNull();
+    });
+
+    it('refreshes from the newest transaction after loading an older page', async () => {
+      const getTransactions = vi.fn()
+        .mockResolvedValueOnce({ transactions: txs.slice(1, 21), total: 40 })
+        .mockResolvedValueOnce({ transactions: txs.slice(21), total: 40 })
+        .mockResolvedValueOnce({ transactions: txs.slice(0, 20), total: 41 });
+      const syncHistory = vi.fn().mockResolvedValue({ newTransactions: 1 });
+      renderUnlockedPage('USDC_BASE', { getTransactions, syncHistory });
+      fireEvent.click(screen.getByText('History'));
+      fireEvent.click(await screen.findByText('Load more'));
+      await waitFor(() => expect(screen.getAllByTestId('tx-item')).toHaveLength(40));
+      fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+      await screen.findByText('receive 1 USDC_BASE');
+      expect(getTransactions.mock.calls.map(([opts]) => opts.offset)).toEqual([0, 20, 0]);
+      expect(screen.getAllByTestId('tx-item')).toHaveLength(20);
+      expect(screen.getByText('Load more')).toBeInTheDocument();
+    });
+
+    it('keeps the previous page and retries the same range after a failed request', async () => {
+      const getTransactions = vi.fn()
+        .mockResolvedValueOnce({ transactions: txs.slice(0, 20), total: 21 })
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce({ transactions: txs.slice(20, 21), total: 21 });
+      renderUnlockedPage('USDC_BASE', { getTransactions });
+      fireEvent.click(screen.getByText('History'));
+      fireEvent.click(await screen.findByText('Load more'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i);
+      expect(screen.getAllByTestId('tx-item')).toHaveLength(20);
+      fireEvent.click(screen.getByText('Load more'));
+      await screen.findByText('receive 21 USDC_BASE');
+      expect(getTransactions.mock.calls.map(([opts]) => opts.offset)).toEqual([0, 20, 20]);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText('Load more')).toBeNull();
+    });
+
+    it('keeps a transfer visible only once if a new entry shifts the next page', async () => {
+      const getTransactions = vi.fn()
+        .mockResolvedValueOnce({ transactions: txs.slice(1, 21), total: 21 })
+        .mockResolvedValueOnce({ transactions: txs.slice(20, 22), total: 22 });
+      renderUnlockedPage('USDC_BASE', { getTransactions });
+      fireEvent.click(screen.getByText('History'));
+      fireEvent.click(await screen.findByText('Load more'));
+      await screen.findByText('receive 22 USDC_BASE');
+      expect(screen.getAllByText('receive 21 USDC_BASE')).toHaveLength(1);
+      expect(screen.getAllByTestId('tx-item')).toHaveLength(21);
+    });
+  });
+
   it('should show loading spinner during pagination', async () => {
     const page1 = Array.from({ length: 20 }, (_, i) => ({
       id: `tx-${i}`,
@@ -1494,7 +1557,7 @@ describe('AssetDetailPage – History tab', () => {
 
     // While page 2 is loading, spinner should appear
     await waitFor(() => {
-      // The page > 0 loading spinner has aria-busy="true"
+      expect(screen.getByRole('button', { name: 'Sync' })).toBeDisabled();
       const busyEl = container.querySelector('[aria-busy="true"]');
       expect(busyEl).toBeInTheDocument();
     });
