@@ -673,7 +673,7 @@ function AssetDetailView({ chain }: { chain: WalletChain }) {
           <ReceiveTab key={`${wallet?.walletId}:${chain}`} chain={chain} />
         )}
         {activeTab === 'history' && (
-          <HistoryTab chain={chain} />
+          <HistoryTab key={`${wallet?.walletId}:${chain}`} chain={chain} />
         )}
       </div>
     </>
@@ -1924,19 +1924,20 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<{ newTxs: number; error?: string } | null>(null);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const hasSyncedRef = useRef(false);
   const syncResultTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchTransactions = useCallback(async () => {
+  const fetchTransactions = useCallback(async (offset = 0) => {
     if (!wallet) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const opts: TransactionListOptions = {
         chain,
         limit: PAGE_SIZE,
-        offset: page * PAGE_SIZE,
+        offset,
       };
       const data = await wallet.getTransactions(opts);
       const mapped = data.transactions.map((tx): TransactionItem => ({
@@ -1951,19 +1952,28 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
         createdAt: tx.createdAt,
       }));
 
-      if (page === 0) {
+      if (offset === 0) {
         setTransactions(mapped);
       } else {
-        setTransactions((prev) => [...prev, ...mapped]);
+        // A new deposit can shift an already visible row onto the next page.
+        setTransactions((prev) => {
+          // Replace overlapping rows in place so their latest status is visible.
+          const byId = new Map(prev.map((tx) => [tx.id, tx]));
+          for (const tx of mapped) byId.set(tx.id, tx);
+          return Array.from(byId.values());
+        });
       }
-      setHasMore(mapped.length === PAGE_SIZE);
+      const end = offset + mapped.length;
+      setNextOffset(mapped.length > 0 && end < data.total ? end : null);
     } catch (err: unknown) {
       console.error('Failed to fetch transactions:', err);
-      if (page === 0) setTransactions([]);
+      setLoadError(offset === 0
+        ? 'Could not load transaction history. Tap Sync to retry.'
+        : 'Could not load older transactions. Tap Load more to retry.');
     } finally {
       setIsLoading(false);
     }
-  }, [wallet, chain, page]);
+  }, [wallet, chain]);
 
   const doSync = useCallback(async () => {
     if (!wallet || isSyncing) return;
@@ -2003,13 +2013,6 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet, chain]);
 
-  // Fetch transactions when page changes (after initial sync)
-  useEffect(() => {
-    if (page > 0) {
-      fetchTransactions();
-    }
-  }, [page, fetchTransactions]);
-
   useEffect(() => {
     return () => {
       if (syncResultTimeoutRef.current) {
@@ -2041,7 +2044,7 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
         </div>
         <button
           onClick={doSync}
-          disabled={isSyncing}
+          disabled={isSyncing || isLoading}
           className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-gray-400 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-50"
         >
           <svg
@@ -2061,16 +2064,19 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
         </button>
       </div>
 
-      <TransactionList
-        transactions={transactions}
-        isLoading={isLoading && page === 0 && !isSyncing}
-        emptyMessage={`No ${chain} transactions yet. Tap Sync to check the blockchain.`}
-      />
+      {loadError && <p role="alert" className="text-sm text-red-400">{loadError}</p>}
+      {(!loadError || transactions.length > 0) && (
+        <TransactionList
+          transactions={transactions}
+          isLoading={isLoading && transactions.length === 0 && !isSyncing}
+          emptyMessage={`No ${chain} transactions yet. Tap Sync to check the blockchain.`}
+        />
+      )}
 
-      {hasMore && !isLoading && (
+      {nextOffset !== null && !isLoading && !isSyncing && (
         <div className="text-center">
           <button
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => fetchTransactions(nextOffset)}
             className="rounded-lg bg-white/5 px-6 py-2 text-sm text-gray-400 hover:bg-white/10 hover:text-white transition-colors"
           >
             Load more
@@ -2078,7 +2084,7 @@ function HistoryTab({ chain }: { chain: WalletChain }) {
         </div>
       )}
 
-      {isLoading && page > 0 && (
+      {isLoading && transactions.length > 0 && (
         <div className="flex justify-center" aria-busy="true">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-purple-500 border-t-transparent" />
         </div>
