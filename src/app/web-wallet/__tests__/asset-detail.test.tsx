@@ -82,7 +82,7 @@ vi.mock('@/components/web-wallet/TransactionList', () => ({
     isLoading,
     emptyMessage,
   }: {
-    transactions: { id: string; txHash: string; chain: string; type: string; amount: string }[];
+    transactions: { id: string; txHash: string; chain: string; type: string; amount: string; status: string }[];
     isLoading?: boolean;
     emptyMessage?: string;
   }) => (
@@ -92,7 +92,7 @@ vi.mock('@/components/web-wallet/TransactionList', () => ({
         <div data-testid="tx-empty">{emptyMessage ?? 'No transactions yet'}</div>
       )}
       {transactions.map((tx) => (
-        <div key={tx.id} data-testid="tx-item">
+        <div key={tx.id} data-testid="tx-item" data-status={tx.status}>
           {tx.type} {tx.amount} {tx.chain}
         </div>
       ))}
@@ -1506,16 +1506,21 @@ describe('AssetDetailPage – History tab', () => {
       expect(screen.queryByText('Load more')).toBeNull();
     });
 
-    it('keeps a transfer visible only once if a new entry shifts the next page', async () => {
+    it.each(['confirmed', 'failed'])('refreshes a shifted transfer to %s without moving or duplicating it', async (status) => {
       const getTransactions = vi.fn()
-        .mockResolvedValueOnce({ transactions: txs.slice(1, 21), total: 21 })
-        .mockResolvedValueOnce({ transactions: txs.slice(20, 22), total: 22 });
+        .mockResolvedValueOnce({ transactions: [...txs.slice(1, 20), { ...txs[20], status: 'pending' }], total: 21 })
+        .mockResolvedValueOnce({ transactions: [{ ...txs[20], status }, txs[21]], total: 22 });
       renderUnlockedPage('USDC_BASE', { getTransactions });
       fireEvent.click(screen.getByText('History'));
-      fireEvent.click(await screen.findByText('Load more'));
+      expect(await screen.findByText('receive 21 USDC_BASE')).toHaveAttribute('data-status', 'pending');
+      fireEvent.click(screen.getByText('Load more'));
       await screen.findByText('receive 22 USDC_BASE');
-      expect(screen.getAllByText('receive 21 USDC_BASE')).toHaveLength(1);
-      expect(screen.getAllByTestId('tx-item')).toHaveLength(21);
+      const items = screen.getAllByTestId('tx-item');
+      expect(items).toHaveLength(21);
+      expect(items[19]).toBe(screen.getByText('receive 21 USDC_BASE'));
+      expect(items[19]).toHaveAttribute('data-status', status);
+      expect(items[20]).toHaveTextContent('receive 22 USDC_BASE');
+      expect(screen.queryByText('Load more')).toBeNull();
     });
   });
 
