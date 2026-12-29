@@ -275,7 +275,7 @@ describe('getTransactionHistory', () => {
   it('should apply chain filter', async () => {
     const chainEq = vi.fn().mockResolvedValue({ data: [], count: 0, error: null });
     const rangeFn = vi.fn().mockReturnValue({ eq: chainEq });
-    const orderFn = vi.fn().mockReturnValue({ range: rangeFn });
+    const orderFn = vi.fn().mockReturnValue({ order: vi.fn().mockReturnThis(), range: rangeFn });
     const eqFn = vi.fn().mockReturnValue({ order: orderFn });
     const selectFn = vi.fn().mockReturnValue({ eq: eqFn });
 
@@ -287,6 +287,75 @@ describe('getTransactionHistory', () => {
     expect(result.success).toBe(true);
     // Verify chain eq was called
     expect(chainEq).toHaveBeenCalled();
+  });
+
+  it.each([0, 20, 40])('keeps the filtered database page and total at offset %i', async (offset) => {
+    const rows = Array.from({ length: 43 }, (_, index) => ({
+      id: `tx-${43 - index}`,
+      chain: 'USDC_BASE',
+      created_at: '2026-01-01T00:00:00Z',
+    }));
+    const page = rows.slice(offset, offset + 20);
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
+      data: page, count: rows.length, error: null,
+    };
+    const db = createTableAwareMock({ wallet_transactions: query });
+    const result = await getTransactionHistory(db, 'w1', {
+      chain: 'USDC_BASE', direction: 'incoming', offset, limit: 20,
+    });
+
+    expect(result).toEqual({
+      success: true,
+      data: { transactions: page, total: 43, limit: 20, offset },
+    });
+    expect(db.from).toHaveBeenCalledTimes(1);
+    expect(query.select).toHaveBeenCalledWith('*', { count: 'exact' });
+    expect(query.eq).toHaveBeenCalledWith('wallet_id', 'w1');
+    expect(query.eq).toHaveBeenCalledWith('chain', 'USDC_BASE');
+    expect(query.eq).toHaveBeenCalledWith('direction', 'incoming');
+    expect(query.order.mock.calls).toEqual([
+      ['created_at', { ascending: false }],
+      ['id', { ascending: false }],
+    ]);
+    expect(query.range).toHaveBeenCalledWith(offset, offset + 19);
+  });
+
+  it('paginates global history only after merging Lightning payments', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
+      data: [
+        { id: 'newer', created_at: '2026-01-03T00:00:00Z' },
+        { id: 'older', created_at: '2026-01-01T00:00:00Z' },
+      ],
+      count: 2, error: null,
+    };
+    const db = createTableAwareMock({
+      wallet_transactions: query,
+      ln_nodes: {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({ data: [{ id: 'node' }] }),
+      },
+      ln_payments: {
+        select: vi.fn().mockReturnThis(),
+        in: vi.fn().mockReturnThis(),
+        order: vi.fn().mockResolvedValue({
+          data: [{ id: 'middle', created_at: '2026-01-02T00:00:00Z', amount_msat: 1000 }],
+        }),
+      },
+    });
+    const result = await getTransactionHistory(db, 'w1', { offset: 1, limit: 1 });
+    expect(query.range).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      success: true,
+      data: { transactions: [{ id: 'ln_middle' }], total: 3, limit: 1, offset: 1 },
+    });
   });
 
   it('should enforce max limit of 100', async () => {
