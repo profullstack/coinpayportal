@@ -1,8 +1,8 @@
 /**
  * Normalized shapes the explorer renders.
  *
- * Ten networks across five very different node APIs answer with ten different
- * schemas. The pages only ever see what is below, so adding a chain means
+ * Eleven networks across six very different node APIs answer with eleven
+ * different schemas. The pages only ever see what is below, so adding a chain means
  * writing one adapter rather than touching the UI.
  *
  * Amounts are decimal strings in the chain's own unit, already scaled out of
@@ -20,7 +20,7 @@ export interface ExplorerChain {
   /** Ticker shown next to amounts. */
   symbol: string;
   /** Which adapter serves it. */
-  family: 'utxo' | 'evm' | 'solana' | 'xrp' | 'cardano';
+  family: 'utxo' | 'evm' | 'solana' | 'xrp' | 'cardano' | 'nano';
   /** Decimal places the native unit carries, for display. */
   decimals: number;
 }

@@ -7,6 +7,7 @@ import { getChain } from './chains';
 import { getUtxoAddress, getUtxoBlock, getUtxoTipHeight, getUtxoTransaction } from './adapters/utxo';
 import { getEvmAddress, getEvmBlock, getEvmTipHeight, getEvmTransaction } from './adapters/evm';
 import { getMiscAddress, getMiscBlock, getMiscTipHeight, getMiscTransaction } from './adapters/misc';
+import { getNanoAddress, getNanoBlock, getNanoTipHeight, getNanoTransaction } from './adapters/nano';
 import { getUsdRate } from './price';
 import {
   addressTtl,
@@ -16,13 +17,13 @@ import {
   transactionTtl,
 } from './result-cache';
 import { NotFoundError } from './types';
-import type { ExplorerAddress, ExplorerBlock, ExplorerTransaction } from './types';
+import type { ExplorerAddress, ExplorerBlock, ExplorerChain, ExplorerTransaction } from './types';
 
 export * from './types';
 export { EXPLORER_CHAINS, getChain } from './chains';
 export { getUsdRate, getUsdRates, toUsd, formatUsd, formatUnitPrice } from './price';
 
-function familyOf(chainId: string): 'utxo' | 'evm' | 'solana' | 'xrp' | 'cardano' {
+function familyOf(chainId: string): ExplorerChain['family'] {
   const chain = getChain(chainId);
   if (!chain) throw new NotFoundError(`Unknown chain: ${chainId}`);
   return chain.family;
@@ -50,6 +51,7 @@ export async function getTransaction(
     () => {
       if (family === 'utxo') return getUtxoTransaction(chainId, hash);
       if (family === 'evm') return getEvmTransaction(chainId, hash);
+      if (family === 'nano') return getNanoTransaction(hash);
       return getMiscTransaction(chainId, hash);
     },
     transactionTtl
@@ -63,6 +65,7 @@ export async function getAddress(chainId: string, address: string): Promise<Expl
     () => {
       if (family === 'utxo') return getUtxoAddress(chainId, address);
       if (family === 'evm') return getEvmAddress(chainId, address);
+      if (family === 'nano') return getNanoAddress(address);
       return getMiscAddress(chainId, address);
     },
     addressTtl
@@ -76,6 +79,7 @@ export async function getBlock(chainId: string, ref: string): Promise<ExplorerBl
     () => {
       if (family === 'utxo') return getUtxoBlock(chainId, ref);
       if (family === 'evm') return getEvmBlock(chainId, ref);
+      if (family === 'nano') return getNanoBlock(ref);
       return getMiscBlock(chainId, ref);
     },
     blockTtl
@@ -87,6 +91,7 @@ export async function getTipHeight(chainId: string): Promise<number> {
   const family = familyOf(chainId);
   if (family === 'utxo') return getUtxoTipHeight(chainId);
   if (family === 'evm') return getEvmTipHeight(chainId);
+  if (family === 'nano') return getNanoTipHeight();
   return getMiscTipHeight(chainId);
 }
 
@@ -187,6 +192,12 @@ export function classifySearch(raw: string): SearchCandidate[] {
     }));
   }
 
+  // Nano addresses carry their own prefix (xrb_ is the legacy spelling of the
+  // same account), so they never need ranking against another chain.
+  if (/^(nano|xrb)_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/i.test(q)) {
+    return [{ chainId: 'nano', kind: 'address', value: q.toLowerCase().replace(/^xrb_/, 'nano_') }];
+  }
+
   // Cardano and Bitcoin Cash carry their own unmistakable prefixes.
   if (/^addr1[a-z0-9]+$/i.test(q)) return [{ chainId: 'ada', kind: 'address', value: q }];
   if (/^(bitcoincash:)?[qp][a-z0-9]{40,}$/i.test(q)) {
@@ -215,14 +226,18 @@ export function classifySearch(raw: string): SearchCandidate[] {
   }
 
   if (HEX64.test(q)) {
-    // Shared by every non-EVM chain here. XRP writes its hashes uppercase,
-    // so it leads when the input is uppercase.
+    // Shared by every non-EVM chain here. XRP and Nano write their hashes
+    // uppercase, so they lead when the input is uppercase.
     const order =
-      q === q.toUpperCase() ? ['xrp', 'btc', 'bch', 'doge', 'ada'] : ['btc', 'bch', 'doge', 'ada', 'xrp'];
+      q === q.toUpperCase()
+        ? ['xrp', 'nano', 'btc', 'bch', 'doge', 'ada']
+        : ['btc', 'bch', 'doge', 'ada', 'xrp', 'nano'];
     return order.map((chainId) => ({ chainId, kind: 'tx' as const, value: q }));
   }
 
-  // A bare number is a block height on any chain.
+  // A bare number is a block height on any chain that numbers its blocks.
+  // Nano does not: each account has its own chain, and its blocks are
+  // addressed by hash.
   if (/^\d+$/.test(q)) {
     return ['btc', 'bch', 'doge', 'eth', 'pol', 'bnb', 'base', 'sol', 'xrp', 'ada'].map(
       (chainId) => ({ chainId, kind: 'block' as const, value: q })
