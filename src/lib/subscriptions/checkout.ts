@@ -1,7 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { eligibleMethods, generateSessionId } from '@/lib/checkout/sessions';
 import { isValidEmail } from '@/lib/checkout/customer';
-import { BILLING_PROPERTY, billingBusinessId, getSubscriptionPrice, type BillingPeriod } from './plans';
+import {
+  BILLING_PROPERTY,
+  MAX_PENDING_DISCOUNTED_CHECKOUTS,
+  billingBusinessId,
+  discountedPriceCents,
+  getSubscriptionDiscount,
+  getSubscriptionPrice,
+  type BillingPeriod,
+} from './plans';
 
 export { BILLING_PROPERTY, billingBusinessId };
 
@@ -25,6 +33,13 @@ export interface SubscriptionCheckoutInput {
   merchantId: string;
   planId: string;
   billingPeriod: BillingPeriod;
+  /**
+   * A discount code (./plans.ts SUBSCRIPTION_DISCOUNTS). The session is then
+   * priced at the discounted amount and its metadata says which code, so the
+   * activation can check the amount against the same table. One use per
+   * account: refused once a discounted session of this merchant has been paid.
+   */
+  discountCode?: string;
 }
 
 export type SubscriptionCheckoutResult =
@@ -39,13 +54,77 @@ function planLabel(planId: string, billingPeriod: BillingPeriod): string {
   return `${name} Plan - ${billingPeriod === 'yearly' ? 'Annual' : 'Monthly'} Subscription`;
 }
 
+/**
+ * How far a merchant has used a discount code: discounted plan checkouts of
+ * theirs that were paid, and ones still open. Null when it cannot be read;
+ * callers must then treat the discount as unavailable, never as unused.
+ */
+export async function subscriptionDiscountUse(
+  supabase: SupabaseClient,
+  merchantId: string,
+  code: string
+): Promise<{ paid: number; open: number } | null> {
+  const sessions = () =>
+    supabase
+      .from('checkout_sessions')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', billingBusinessId())
+      .eq('account_id', merchantId)
+      .eq('metadata->>discount_code', code);
+  try {
+    const [paid, open] = await Promise.all([
+      sessions().eq('status', 'paid'),
+      sessions().eq('status', 'open').gt('expires_at', new Date().toISOString()),
+    ]);
+    if (paid.error || open.error) {
+      console.error('[Subscriptions] Could not read discount use:', paid.error || open.error);
+      return null;
+    }
+    if (typeof paid.count !== 'number' || typeof open.count !== 'number') return null;
+    return { paid: paid.count, open: open.count };
+  } catch (error) {
+    console.error('[Subscriptions] Could not read discount use:', error);
+    return null;
+  }
+}
+
 export async function createSubscriptionCheckout(
   supabase: SupabaseClient,
   input: SubscriptionCheckoutInput
 ): Promise<SubscriptionCheckoutResult> {
   const { merchantId, planId, billingPeriod } = input;
-  const price = getSubscriptionPrice(planId, billingPeriod);
-  if (price === null) return { success: false, status: 400, error: 'Invalid plan or billing period' };
+  const listPrice = getSubscriptionPrice(planId, billingPeriod);
+  if (listPrice === null) return { success: false, status: 400, error: 'Invalid plan or billing period' };
+
+  // A discount is decided here, on the server, from the price table: never
+  // from an amount the caller sends.
+  let price = listPrice;
+  let discount: ReturnType<typeof getSubscriptionDiscount> = null;
+  if (input.discountCode !== undefined && input.discountCode !== '') {
+    discount = getSubscriptionDiscount(input.discountCode, planId);
+    if (!discount) {
+      return { success: false, status: 400, error: 'That discount code is not valid', code: 'INVALID_DISCOUNT' };
+    }
+    const use = await subscriptionDiscountUse(supabase, merchantId, discount.code);
+    if (!use) return { success: false, status: 500, error: 'Failed to start checkout' };
+    if (use.paid > 0) {
+      return {
+        success: false,
+        status: 409,
+        error: 'This discount has already been used on your account',
+        code: 'DISCOUNT_USED',
+      };
+    }
+    if (use.open >= MAX_PENDING_DISCOUNTED_CHECKOUTS) {
+      return {
+        success: false,
+        status: 409,
+        error: 'You already have discounted checkouts open. Complete one or let it expire before starting another.',
+        code: 'DISCOUNT_PENDING',
+      };
+    }
+    price = discountedPriceCents(listPrice, discount.percent) / 100;
+  }
 
   const { data: merchant } = await supabase
     .from('merchants')
@@ -89,7 +168,9 @@ export async function createSubscriptionCheckout(
     merchant_id: business.merchant_id,
     amount: price,
     currency: 'USD',
-    description: planLabel(planId, billingPeriod),
+    description: discount
+      ? `${planLabel(planId, billingPeriod)} (${discount.percent}% off)`
+      : planLabel(planId, billingPeriod),
     customer_email: email,
     account_id: merchantId,
     property: BILLING_PROPERTY,
@@ -98,6 +179,9 @@ export async function createSubscriptionCheckout(
       plan_id: planId,
       billing_period: billingPeriod,
       merchant_id: merchantId,
+      ...(discount
+        ? { discount_code: discount.code, discount_percent: discount.percent, list_price: listPrice }
+        : {}),
     },
     success_url: `${appUrl}/pricing?upgraded=1&session={CHECKOUT_SESSION_ID}`,
     cancel_url: `${appUrl}/pricing`,

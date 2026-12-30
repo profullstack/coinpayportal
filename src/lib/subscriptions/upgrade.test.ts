@@ -47,13 +47,21 @@ const MERCHANT = '11111111-1111-4111-8111-111111111111';
 const OWNER = '22222222-2222-4222-8222-222222222222';
 const merchant = { id: MERCHANT, email: 'buyer@example.com' };
 
-/** A Supabase client that answers the creator's reads and records its insert. */
-function fakeSupabase({ open = 0 }: { open?: number } = {}) {
+/**
+ * A Supabase client that answers the creator's reads and records its insert.
+ * `open` is the merchant's open checkouts; `discounted` is how many of their
+ * discounted checkouts are paid and open (the once-per-account check).
+ */
+function fakeSupabase({
+  open = 0,
+  discounted = { paid: 0, open: 0 },
+}: { open?: number; discounted?: { paid: number; open: number } } = {}) {
   const inserts: Array<{ table: string; row: Record<string, unknown> }> = [];
   const from = (table: string) => {
+    const filters: Record<string, unknown> = {};
     const chain: any = {
       select: () => chain,
-      eq: () => chain,
+      eq: (column: string, value: unknown) => ((filters[column] = value), chain),
       gt: () => chain,
       maybeSingle: async () =>
         table === 'merchants'
@@ -65,8 +73,18 @@ function fakeSupabase({ open = 0 }: { open?: number } = {}) {
         inserts.push({ table, row });
         return { error: null };
       },
-      // The head count of open checkouts.
-      then: (resolve: (value: unknown) => void) => resolve({ count: open, error: null }),
+      // A head count: the merchant's open checkouts, or (filtered by code)
+      // their discounted ones by status.
+      then: (resolve: (value: unknown) => void) =>
+        resolve({
+          count:
+            'metadata->>discount_code' in filters
+              ? filters.status === 'paid'
+                ? discounted.paid
+                : discounted.open
+              : open,
+          error: null,
+        }),
     };
     return chain;
   };
@@ -143,9 +161,10 @@ describe('what is for sale', () => {
     expect(yearly.badges.map((b: any) => b.text)).toEqual(['Save 17%', 'Most popular']);
   });
 
-  it('has no discount field, seats or guest email', () => {
+  it('has a discount field, and no seats or guest email', () => {
     const view = pageFor(fakeSupabase()).view({ account: merchant });
-    expect(view.hasDiscount).toBe(false);
+    expect(view.hasDiscount).toBe(true);
+    expect(view.code).toBe('');
     expect(view.anySeats).toBe(false);
     expect(view.account).toEqual({ email: merchant.email });
     expect(pageFor(fakeSupabase()).view({}).needsSignIn).toBe(true);
@@ -277,13 +296,145 @@ describe('pay()', () => {
     const create = vi.fn(async () => ({ success: false as const, status: 400, error: 'x', code: 'MISSING_CUSTOMER_EMAIL' }));
     const out = await pageFor(fakeSupabase(), { create }).handle({ option: 'yearly' });
     expect(out).toEqual({ ok: false, error: 'email_needed' });
-    expect(Object.keys(UPGRADE_ERRORS).sort()).toEqual(['email_needed', 'rate_limited', 'too_many_pending']);
+    expect(Object.keys(UPGRADE_ERRORS).sort()).toEqual([
+      'discount_pending',
+      'discount_used',
+      'email_needed',
+      'rate_limited',
+      'too_many_pending',
+    ]);
   });
 
   it('says nothing was charged when the session cannot be opened', async () => {
     const create = vi.fn(async () => ({ success: false as const, status: 500, error: 'Plan checkout is not configured' }));
     const out = await pageFor(fakeSupabase(), { create }).handle({ option: 'yearly' });
     expect(out).toEqual({ ok: false, error: 'payment_unavailable' });
+  });
+});
+
+describe('a discount code', () => {
+  it('halves the page total for the exit offer code, on either term', async () => {
+    const page = pageFor(fakeSupabase());
+    const monthly: any = await page.quote({ option: 'monthly', code: 'STAY50' });
+    expect(monthly.quote).toMatchObject({ subtotalCents: 4900, discountCents: 2450, totalCents: 2450, discountLabel: '50% off' });
+    const yearly: any = await page.quote({ option: 'yearly', code: 'stay50' });
+    expect(yearly.quote).toMatchObject({ subtotalCents: 49000, discountCents: 24500, totalCents: 24500 });
+  });
+
+  it('refuses a code the price table does not know, and opens nothing', async () => {
+    const supabase = fakeSupabase();
+    const page = pageFor(supabase);
+    expect(await page.quote({ option: 'yearly', code: 'HALF' })).toEqual({ ok: false, error: 'invalid_code' });
+    expect(await page.handle({ option: 'yearly', code: 'FREE100' })).toEqual({ ok: false, error: 'invalid_code' });
+    expect(supabase.inserts).toHaveLength(0);
+  });
+
+  it('opens the session at the discounted price, and says so in its metadata', async () => {
+    const supabase = fakeSupabase();
+    const out = await pageFor(supabase).handle({ option: 'monthly', code: 'STAY50', source: 'exit-offer' });
+    expect(out).toMatchObject({ ok: true, url: '/checkout/cs_abcdefghijklmnopqrstuvwx' });
+    expect(supabase.inserts).toHaveLength(1);
+    expect(supabase.inserts[0].row).toMatchObject({
+      amount: 24.5,
+      currency: 'USD',
+      description: 'Professional Plan - Monthly Subscription (50% off)',
+      account_id: MERCHANT,
+      metadata: {
+        type: 'subscription_payment',
+        plan_id: 'professional',
+        billing_period: 'monthly',
+        merchant_id: MERCHANT,
+        discount_code: 'STAY50',
+        discount_percent: 50,
+        list_price: 49,
+      },
+    });
+
+    const yearly = fakeSupabase();
+    await pageFor(yearly).handle({ option: 'yearly', code: 'stay50' });
+    expect(yearly.inserts[0].row).toMatchObject({ amount: 245, metadata: { discount_code: 'STAY50', list_price: 490 } });
+  });
+
+  it('passes only the code to the creator, never an amount', async () => {
+    const create = vi.fn(async () => ({
+      success: true as const,
+      session: { id: 'cs_1', path: '/checkout/cs_1', url: '', amount: 24.5, expires_at: '', methods: [] },
+    }));
+    const supabase = fakeSupabase();
+    const pay = upgradePay({ supabase: () => supabase.client, create, rateLimit: allowed });
+    await pay(order('monthly', 2450, { code: 'stay50', subtotalCents: 4900, discountCents: 2450 }));
+    expect(create).toHaveBeenCalledWith(supabase.client, {
+      merchantId: MERCHANT,
+      planId: 'professional',
+      billingPeriod: 'monthly',
+      discountCode: 'STAY50',
+    });
+  });
+
+  it('throws, and opens nothing, when the total is not the discounted plan price', async () => {
+    const create = vi.fn();
+    const supabase = fakeSupabase();
+    const pay = upgradePay({ supabase: () => supabase.client, create, rateLimit: allowed });
+    // Full price with the code, a made-up total, the other term's discounted
+    // price, and the discounted price with no code at all.
+    await expect(pay(order('monthly', 4900, { code: 'STAY50' }))).rejects.toThrow('amount mismatch');
+    await expect(pay(order('monthly', 100, { code: 'STAY50' }))).rejects.toThrow('amount mismatch');
+    await expect(pay(order('yearly', 2450, { code: 'STAY50' }))).rejects.toThrow('amount mismatch');
+    await expect(pay(order('monthly', 2450))).rejects.toThrow('amount mismatch');
+    await expect(pay(order('monthly', 2450, { code: 'NOPE' }))).rejects.toThrow('amount mismatch');
+    await expect(pay(order('monthly', 0, { code: 'STAY50' }))).rejects.toThrow('amount mismatch');
+    expect(create).not.toHaveBeenCalled();
+    expect(supabase.inserts).toHaveLength(0);
+  });
+
+  it('throws when the session the creator opened is not for the discounted total', async () => {
+    const create = vi.fn(async () => ({
+      success: true as const,
+      session: { id: 'cs_1', path: '/checkout/cs_1', url: '', amount: 49, expires_at: '', methods: [] },
+    }));
+    const supabase = fakeSupabase();
+    const pay = upgradePay({ supabase: () => supabase.client, create, rateLimit: allowed });
+    await expect(pay(order('monthly', 2450, { code: 'STAY50' }))).rejects.toThrow('amount mismatch');
+  });
+
+  it('is one use per account: refused once a discounted checkout has been paid', async () => {
+    const used = fakeSupabase({ discounted: { paid: 1, open: 0 } });
+    expect(await pageFor(used).handle({ option: 'monthly', code: 'STAY50' })).toEqual({ ok: false, error: 'discount_used' });
+    expect(used.inserts).toHaveLength(0);
+
+    // The regular price is still open to them.
+    expect(await pageFor(used).handle({ option: 'monthly' })).toMatchObject({ ok: true });
+    expect(used.inserts[0].row).toMatchObject({ amount: 49 });
+    expect(used.inserts[0].row.metadata).not.toHaveProperty('discount_code');
+  });
+
+  it('caps the discounted checkouts a merchant can hold open at once', async () => {
+    const full = fakeSupabase({ discounted: { paid: 0, open: 2 } });
+    expect(await pageFor(full).handle({ option: 'yearly', code: 'STAY50' })).toEqual({ ok: false, error: 'discount_pending' });
+    expect(full.inserts).toHaveLength(0);
+
+    const one = fakeSupabase({ discounted: { paid: 0, open: 1 } });
+    expect(await pageFor(one).handle({ option: 'yearly', code: 'STAY50' })).toMatchObject({ ok: true });
+    expect(one.inserts[0].row).toMatchObject({ amount: 245 });
+  });
+
+  it('still applies the rate limit and the pending cap', async () => {
+    const refused = vi.fn(async () => ({ allowed: false, resetAt: 0, limit: 10, remaining: 0 }));
+    const limited = fakeSupabase();
+    expect(await pageFor(limited, { rateLimit: refused }).handle({ option: 'yearly', code: 'STAY50' })).toEqual({
+      ok: false,
+      error: 'rate_limited',
+    });
+    const full = fakeSupabase({ open: MAX_PENDING_SUBSCRIPTION_CHECKOUTS });
+    expect(await pageFor(full).handle({ option: 'yearly', code: 'STAY50' })).toEqual({ ok: false, error: 'too_many_pending' });
+    expect(limited.inserts).toHaveLength(0);
+    expect(full.inserts).toHaveLength(0);
+  });
+
+  it('opens the page with the code filled in from the link', () => {
+    const view = pageFor(fakeSupabase()).view({ query: { option: 'monthly', code: 'STAY50' }, account: merchant });
+    expect(view.code).toBe('STAY50');
+    expect(view.selected).toBe('monthly');
   });
 });
 
@@ -332,6 +483,14 @@ describe('the sign-in link', () => {
     expect(upgradeSignInUrl({ option: 'yearly', error: 'sign_in_required' })).toBe(
       `/login?redirect=${encodeURIComponent('/upgrade?option=yearly')}`
     );
+  });
+
+  it('keeps a known discount code through sign-in, and drops any other', () => {
+    expect(upgradeSignInUrl({ option: 'monthly', code: 'stay50', source: 'exit-offer' })).toBe(
+      `/login?redirect=${encodeURIComponent('/upgrade?option=monthly&source=exit-offer&code=STAY50')}`
+    );
+    expect(upgradeSignInUrl({ code: 'HALF' })).toBe('/login?redirect=%2Fupgrade');
+    expect(upgradeSignInUrl({ code: 'https://evil.example' })).toBe('/login?redirect=%2Fupgrade');
   });
 
   it('never carries anything but a known term and a plain source', () => {
