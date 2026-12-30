@@ -34,7 +34,8 @@ vi.mock('../crypto/require-key', () => ({ requireEncryptionKey: () => 'k' }));
 vi.mock('@/lib/crypto/require-key', () => ({ requireEncryptionKey: () => 'k' }));
 
 const { createPayout } = await import('./service');
-const { ensurePayoutWallet, payoutFamilyFor } = await import('./payout-wallet');
+const { ensurePayoutWallet, payoutFamilyFor, getPayoutWallet, openPayoutWalletKey } = await import('./payout-wallet');
+const { nanoAddressFromPrivateKey, hexToBytes } = await import('@/lib/nano');
 const { toTokenUnits } = await import('./evm-token-send');
 const sealedVault = await import('@/lib/vault/sealed-vault');
 const vaultService = await import('@/lib/vault/vault-service');
@@ -73,6 +74,8 @@ function fakeDb(tables: Record<string, any[]>) {
 }
 
 const RECIPIENT = '0xcCF572F86636F4C04E58F070be23a15c2DFc6643';
+// A Nano recipient made from a fixed test key (never funded).
+const NANO_TO = nanoAddressFromPrivateKey(new Uint8Array(32).fill(7));
 const input = { recipient_email: 'op@example.com', recipient_wallet: RECIPIENT, amount_usd: 0.05564, cryptocurrency: 'USDC_POL' };
 
 let db: any;
@@ -118,11 +121,31 @@ describe('payout wallet', () => {
     expect(db.tables.business_payout_wallets ?? []).toHaveLength(0);
   });
 
-  it('covers EVM coins only', () => {
+  it('covers EVM coins and Nano', () => {
     expect(payoutFamilyFor('usdc_pol')).toBe('evm');
     expect(payoutFamilyFor('POL')).toBe('evm');
+    expect(payoutFamilyFor('nano')).toBe('nano');
+    expect(payoutFamilyFor('NANO')).toBe('nano');
     expect(payoutFamilyFor('USDC_SOL')).toBeNull();
     expect(payoutFamilyFor('BTC')).toBeNull();
+  });
+
+  it('a Nano payout wallet is its own family, with a sealed key that derives its address', async () => {
+    const evm = await ensurePayoutWallet(db, 'b1');
+    const nano = await ensurePayoutWallet(db, 'b1', 'nano');
+    const again = await ensurePayoutWallet(db, 'b1', 'nano');
+    expect(nano.created).toBe(true);
+    expect(again).toEqual({ address: nano.address, created: false });
+    expect(nano.address).toMatch(/^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/);
+    expect(evm.address).toMatch(/^0x/);
+    expect(db.tables.business_payout_wallets).toHaveLength(2);
+
+    const row = await getPayoutWallet(db, 'b1', 'nano');
+    expect(row.encrypted_private_key).toMatch(/^cpv1\./);
+    const key = await openPayoutWalletKey(db, row);
+    expect(key).toMatch(/^[0-9a-f]{64}$/i);
+    expect(row.encrypted_private_key).not.toContain(key);
+    expect(nanoAddressFromPrivateKey(hexToBytes(key))).toBe(nano.address);
   });
 
   it('rounds token amounts down to what exists on chain', () => {
@@ -168,6 +191,33 @@ describe('createPayout', () => {
     expect(out.success).toBe(true);
     expect(nativeProvider.sendTransaction).toHaveBeenCalled();
     expect(tokenSend.sendTokenPayout).not.toHaveBeenCalled();
+  });
+
+  it('a NANO payout sends from the Nano payout wallet with its own key', async () => {
+    const { address } = await ensurePayoutWallet(db, 'b1', 'nano');
+    nativeProvider.getBalance.mockResolvedValue('10');
+    nativeProvider.sendTransaction.mockResolvedValue('A'.repeat(64));
+    const out = await createPayout(db, 'b1', { ...input, cryptocurrency: 'NANO', recipient_wallet: NANO_TO });
+    expect(out.success).toBe(true);
+    expect(out.payout?.tx_hash).toBe('A'.repeat(64));
+    const [from, to, , key] = nativeProvider.sendTransaction.mock.calls[0];
+    expect(from).toBe(address);
+    expect(to).toBe(NANO_TO);
+    expect(nanoAddressFromPrivateKey(hexToBytes(key))).toBe(address);
+    expect(tokenSend.sendTokenPayout).not.toHaveBeenCalled();
+  });
+
+  it('a NANO payout never falls back to the EVM wallet', async () => {
+    await ensurePayoutWallet(db, 'b1');
+    const out = await createPayout(db, 'b1', {
+      ...input,
+      cryptocurrency: 'NANO',
+      recipient_wallet: NANO_TO,
+    });
+    expect(out.success).toBe(false);
+    expect(out.error).toMatch(/No payout wallet for NANO.*\?family=nano/);
+    expect(out.payout).toBeUndefined();
+    expect(nativeProvider.sendTransaction).not.toHaveBeenCalled();
   });
 
   it('while locked answers 423 before any record exists, and sends nothing', async () => {
