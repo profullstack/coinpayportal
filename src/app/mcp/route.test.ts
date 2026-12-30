@@ -28,12 +28,14 @@ vi.mock('@/app/api/invoices/route', () => ({
 }));
 
 import { POST as mcp, GET as mcpGet } from './route';
-import { POST as register } from '../oauth/register/route';
-import { GET as authorize, POST as consent } from '../oauth/authorize/route';
-import { POST as token } from '../oauth/token/route';
-import { GET as prmRoot } from '../../.well-known/oauth-protected-resource/route';
-import { GET as prmPath } from '../../.well-known/oauth-protected-resource/api/mcp/route';
-import { GET as asMetadata } from '../../.well-known/oauth-authorization-server/route';
+import { POST as register } from '../api/oauth/register/route';
+import { GET as authorize, POST as consent } from '../api/oauth/authorize/route';
+import { POST as token } from '../api/oauth/token/route';
+import { GET as prmRoot } from '../.well-known/oauth-protected-resource/route';
+import { GET as prmPath } from '../.well-known/oauth-protected-resource/mcp/route';
+import { GET as prmLegacy } from '../.well-known/oauth-protected-resource/api/mcp/route';
+import { POST as legacyMcp } from '../api/mcp/route';
+import { GET as asMetadata } from '../.well-known/oauth-authorization-server/route';
 import { resetRateLimits } from '@/lib/web-wallet/rate-limit';
 import { generateAccessToken } from '@/lib/oauth/tokens';
 
@@ -48,7 +50,7 @@ function req(url: string, init: RequestInit & { headers?: Record<string, string>
   return r;
 }
 const rpc = (body: unknown, accessToken?: string) =>
-  mcp(req(`${ORIGIN}/api/mcp`, {
+  mcp(req(`${ORIGIN}/mcp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
     body: JSON.stringify(body),
@@ -71,7 +73,7 @@ describe('discovery', () => {
   it('serves RFC 9728 metadata whose resource is exactly the server URL, at both paths', async () => {
     for (const handler of [prmRoot, prmPath]) {
       const body = await (await handler()).json();
-      expect(body.resource).toBe(`${ORIGIN}/api/mcp`);
+      expect(body.resource).toBe(`${ORIGIN}/mcp`);
       expect(body.authorization_servers).toEqual([ORIGIN]);
       expect(body.scopes_supported).toEqual(['invoices']);
     }
@@ -85,12 +87,27 @@ describe('discovery', () => {
   });
 
   it('answers an unauthenticated POST (and GET) with 401 + resource_metadata', async () => {
-    for (const res of [await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }), await mcpGet(req(`${ORIGIN}/api/mcp`))]) {
+    for (const res of [await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }), await mcpGet(req(`${ORIGIN}/mcp`))]) {
       expect(res.status).toBe(401);
       expect(res.headers.get('www-authenticate')).toContain(
-        `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp"`
+        `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`
       );
     }
+  });
+
+  it('keeps the old /api/mcp address working as its own resource', async () => {
+    const res = await legacyMcp(req(`${ORIGIN}/api/mcp`, { method: 'POST', body: '{}' }));
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toContain(
+      `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp"`
+    );
+    expect((await (await prmLegacy()).json()).resource).toBe(`${ORIGIN}/api/mcp`);
+  });
+
+  it('sends a browser to the docs', async () => {
+    const res = await mcpGet(req(`${ORIGIN}/mcp`, { headers: { accept: 'text/html' } }));
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/docs/mcp');
   });
 
   it('refuses a session JWT, a token without the scope, and a revoked token', async () => {
@@ -131,7 +148,7 @@ describe('DCR + authorization code + PKCE + MCP', () => {
     const authUrl = new URL(`${ORIGIN}/api/oauth/authorize`);
     for (const [k, v] of Object.entries({
       response_type: 'code', client_id: reg.client_id, redirect_uri: CALLBACK, state: 'st-1',
-      code_challenge: challenge, code_challenge_method: 'S256', resource: `${ORIGIN}/api/mcp`,
+      code_challenge: challenge, code_challenge_method: 'S256', resource: `${ORIGIN}/mcp`,
     })) authUrl.searchParams.set(k, v);
     const toConsent = await authorize(req(authUrl.toString()));
     expect(toConsent.status).toBe(302);
@@ -159,7 +176,7 @@ describe('DCR + authorization code + PKCE + MCP', () => {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'authorization_code', code: back.searchParams.get('code')!, redirect_uri: CALLBACK,
-        client_id: reg.client_id, code_verifier: verifier, resource: `${ORIGIN}/api/mcp`,
+        client_id: reg.client_id, code_verifier: verifier, resource: `${ORIGIN}/mcp`,
       }).toString(),
     }));
     expect(tokRes.status).toBe(200);

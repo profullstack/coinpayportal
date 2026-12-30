@@ -7,7 +7,7 @@ import { listTools } from '@/lib/mcp/server';
 export const metadata: Metadata = {
   title: 'CoinPay MCP server (remote, OAuth) | CoinPay Docs',
   description:
-    'Connect Claude to your CoinPay invoices, projects, contractors, pay runs and document status with the remote MCP server at https://coinpayportal.com/api/mcp.',
+    'Connect Claude to your CoinPay invoices, projects, contractors, pay runs and document status with the remote MCP server at https://coinpayportal.com/mcp.',
 };
 
 export default function McpDocs() {
@@ -21,7 +21,7 @@ export default function McpDocs() {
         <h1 className="text-4xl sm:text-5xl font-bold text-white mb-4">CoinPay MCP server</h1>
         <p className="text-xl text-gray-300 mb-10">
           Ask Claude about your invoices, projects and contractors. The remote MCP server at{' '}
-          <code>https://coinpayportal.com/api/mcp</code> signs you in with your CoinPay account (OAuth 2.1) and acts
+          <code>https://coinpayportal.com/mcp</code> signs you in with your CoinPay account (OAuth 2.1) and acts
           only for you.
         </p>
 
@@ -31,8 +31,8 @@ export default function McpDocs() {
             itself (dynamic client registration) and you approve the <strong>Invoices and projects</strong> permission
             on the CoinPay consent screen.
           </p>
-          <CodeBlock title="Server URL" language="http">{`https://coinpayportal.com/api/mcp`}</CodeBlock>
-          <CodeBlock title="Claude Code" language="bash">{`claude mcp add --transport http coinpay https://coinpayportal.com/api/mcp`}</CodeBlock>
+          <CodeBlock title="Server URL" language="http">{`https://coinpayportal.com/mcp`}</CodeBlock>
+          <CodeBlock title="Claude Code" language="bash">{`claude mcp add --transport http coinpay https://coinpayportal.com/mcp`}</CodeBlock>
         </DocSection>
 
         <DocSection title="What it can and cannot do">
@@ -82,7 +82,7 @@ export default function McpDocs() {
           <p className="text-gray-300 mb-4">
             Streamable HTTP, stateless, JSON responses (no SSE). An unauthenticated request gets{' '}
             <code>401</code> with{' '}
-            <code>WWW-Authenticate: Bearer resource_metadata=&quot;https://coinpayportal.com/.well-known/oauth-protected-resource/api/mcp&quot;</code>
+            <code>WWW-Authenticate: Bearer resource_metadata=&quot;https://coinpayportal.com/.well-known/oauth-protected-resource/mcp&quot;</code>
             . The authorization server is CoinPay itself (<Link href="/docs/oauth" className="text-purple-300 underline">Sign in with CoinPay</Link>
             ): authorization code + PKCE S256, scope <code>invoices</code>.
           </p>

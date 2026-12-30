@@ -188,7 +188,7 @@ export async function proxy(request: NextRequest) {
   const host = request.headers.get('host') ?? '';
   addSecurityHeaders(
     response,
-    request.nextUrl.pathname.startsWith('/api/'),
+    request.nextUrl.pathname.startsWith('/api/') || request.nextUrl.pathname === '/mcp',
     request.headers.get('origin'),
     host.endsWith('.onion')
   );
@@ -278,7 +278,7 @@ async function handleRequest(request: NextRequest) {
   if (revoked) return revoked;
 
   const { pathname } = request.nextUrl;
-  const isApiRoute = pathname.startsWith('/api/');
+  const isApiRoute = pathname.startsWith('/api/') || pathname === '/mcp';
   const requestOrigin = request.headers.get('origin');
   // Handle CORS preflight for API routes
   if (isApiRoute && request.method === 'OPTIONS') {

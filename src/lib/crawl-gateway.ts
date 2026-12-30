@@ -50,6 +50,7 @@ export const COINPAY_APP_PATHS = [
   "/llms-full.txt",
   "/llms.txt",
   "/lnurlp",
+  "/mcp",
   "/now",
   "/openapi.json",
   "/openapi.yaml",

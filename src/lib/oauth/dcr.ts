@@ -3,7 +3,7 @@
  *
  * It exists for MCP connectors: Claude (claude.ai / claude.com, Claude Code,
  * Claude Desktop), ChatGPT, c0mpute chat and Infernet chat register themselves before the authorization
- * code + PKCE flow against /api/mcp. Because anyone may call it, what it can
+ * code + PKCE flow against /mcp. Because anyone may call it, what it can
  * create is narrow:
  *   - PUBLIC clients only (token_endpoint_auth_method "none", PKCE S256
  *     mandatory). A confidential method in the request is replaced by "none",
