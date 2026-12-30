@@ -62,6 +62,7 @@ Postgres on dev2**, so the engine is a module inside the existing app:
 | State machine | `state.ts` | Terminal states never reopen; backwards reports are kept as evidence, not applied |
 | THORChain | `providers/thorchain.ts` | Re-quotes at order time, checks the vault isn't halted or rotated, `send_with_memo` plan, status via `/thorchain/tx/status` |
 | ChangeNOW | `providers/changenow.ts` | Wraps `src/lib/swap/changenow.ts`; `finished` without a `payoutHash` goes to `manual_review` |
+| Nanswap | `providers/nanswap.ts` | Swaps into and out of NANO only (NANO on exactly one side); limits checked before each estimate; an order with a deposit memo, another payout address or another amount is refused; `completed` without a `payoutHash` goes to `manual_review` |
 
 Order states: `created → awaiting_user_action → submitted → pending → completed`,
 plus `expired`, `cancelled`, `failed`, `refund_pending`, `refunded`, `manual_review`.
@@ -99,6 +100,7 @@ whichever comes first. A stale quote is refused (`409 quote_expired`).
 | `THORNODE_URL` | `https://gateway.liquify.com/chain/thorchain_api` | ninerealms stopped resolving in 2026 |
 | `THORCHAIN_AFFILIATE` / `THORCHAIN_AFFILIATE_BPS` | unset | Affiliate fee only when both are set (bps 1–100) |
 | `CHANGENOW_API_KEY` | existing | ChangeNOW is skipped as `not_configured` without it |
+| `NANSWAP_API_KEY` | unset | Nanswap is skipped as `not_configured` without it (estimates need no key, orders do) |
 
 Country comes from `cf-ipcountry` only when `TRUST_VENDOR_IP_HEADERS=true`.
 Unknown country is allowed for crypto and refused for fiat.
@@ -146,3 +148,21 @@ The public estimator at /near calls POST /api/intents/quote. Example request bod
 For hosted checkout use paymentId instead of to and amount. The payer reviews the preview, then requests action "deposit" with paymentId, from, refundAddress and maxAmountIn (decimal string from preview). Only use the returned amountIn and deposit on the indicated network before expiresAt (Unix milliseconds). Request action "status" with the same paymentId, from and deposit for provider progress. Keep the deposit reference for support. Never treat swap success as invoice settlement. Only fulfill against the existing CoinPay payment confirmation. If a transfer was sent, do not retry payment even if the page expires. Check both chains and the provider refund status first.
 
 Requires public exchange mode for checkout. NEAR_INTENTS_JWT is an optional server credential to reduce 1Click pricing. No partner fee is requested. Existing wallet and merchant pricing is unchanged. Add near_intents to EXCHANGE_DISABLED_PROVIDERS to stop new routes. Existing wallet order polling continues. No migration required.
+
+## Nanswap (NANO)
+
+The web wallet holds NANO, but THORChain, ChangeNOW and NEAR Intents list no
+XNO, so the Nanswap adapter is the only route into or out of it. It quotes NANO
+against BTC, BCH, ETH, SOL, BNB, DOGE, ADA, POL and USDC/USDT on Ethereum,
+Polygon, Solana and Base (USDC only on Base); every pair was checked live against
+`get-limits` and `get-estimate` in both directions. XRP is left out because
+Nanswap needs a destination tag that a plain `send` plan cannot carry.
+
+Like ChangeNOW it is a deposit-address swap: the wallet sends the plan's amount
+to `payinAddress`, and Nanswap pays the destination. Its orders take no refund
+address, so a failed order (`error`) goes to `manual_review` and is refunded
+through Nanswap support with the order id. Quotes say so in their warnings.
+
+Set `NANSWAP_API_KEY` (from https://nanswap.com/API) to turn it on; add
+`nanswap` to `EXCHANGE_DISABLED_PROVIDERS` to stop new routes. No migration
+required: `provider` is free text.

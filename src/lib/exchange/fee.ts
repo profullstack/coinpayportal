@@ -41,6 +41,7 @@ const MIN_FEE: Record<string, string> = {
   XRP: '0.1',
   ADA: '1',
   SOL: '0.001',
+  NANO: '0.0001',
 };
 
 function bpsEnv(name: string, fallback: number): number {
