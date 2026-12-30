@@ -196,7 +196,7 @@ export async function createPayout(
     return {
       success: false,
       error: `No payout wallet for ${cryptocurrency}. ` +
-        'Create one with POST /api/businesses/<id>/payout-wallet and fund it before sending payouts.',
+        `Create one with POST /api/businesses/<id>/payout-wallet${payoutFamilyFor(cryptocurrency) === 'nano' ? '?family=nano' : ''} and fund it before sending payouts.`,
     };
   }
   const wallet = { wallet_address: sendWallet.address };

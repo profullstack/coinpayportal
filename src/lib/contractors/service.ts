@@ -22,7 +22,7 @@ import { newPortalToken, PORTAL_TOKEN_PATTERN } from '@/lib/invoices/portal';
 /** Coins a contractor can be paid in: what the payout service can send. */
 export const PAYOUT_COINS = [
   'USDC_SOL', 'USDC_POL', 'USDC_ETH', 'USDT_SOL', 'USDT_POL', 'USDT_ETH',
-  'BTC', 'ETH', 'SOL', 'POL', 'BNB', 'XRP', 'ADA', 'DOGE', 'BCH',
+  'BTC', 'ETH', 'SOL', 'POL', 'BNB', 'XRP', 'ADA', 'DOGE', 'BCH', 'NANO',
 ] as const;
 
 export const CONTRACTOR_COLUMNS =

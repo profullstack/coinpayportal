@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CountrySelect } from '@/components/CountrySelect';
 import { Badge, button, card, contractTerms, day, ErrorBox, ghost, input, kindLabel, Spinner, usd } from '@/app/contractors/ui';
 
-const COINS = ['USDC_SOL', 'USDC_POL', 'USDC_ETH', 'USDT_SOL', 'USDT_POL', 'USDT_ETH', 'BTC', 'ETH', 'SOL', 'POL', 'BNB', 'XRP', 'ADA', 'DOGE', 'BCH'];
+const COINS = ['USDC_SOL', 'USDC_POL', 'USDC_ETH', 'USDT_SOL', 'USDT_POL', 'USDT_ETH', 'BTC', 'ETH', 'SOL', 'POL', 'BNB', 'XRP', 'ADA', 'DOGE', 'BCH', 'NANO'];
 
 interface Milestone { id: string; title: string; amount: string; due_date: string | null; position: number; status: string }
 interface Contract {

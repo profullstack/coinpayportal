@@ -4,7 +4,8 @@
  * A business's receive wallets (business_wallets) are its own addresses and
  * carry no key, so they cannot sign a payout. A payout wallet is a hot wallet
  * CoinPay generates; the merchant funds it and /api/payouts/create sends from
- * it. One EVM key covers every EVM coin.
+ * it. One EVM key covers every EVM coin; a Nano (XNO) payout wallet is a
+ * separate family with its own key, since Nano signs with Ed25519/blake2b.
  *
  * The key is sealed to the owning merchant's secrets vault (2026-10-28): it
  * can be generated while they are away (sealing uses the public key) but only
@@ -20,8 +21,11 @@ import { decrypt } from '@/lib/crypto/encryption';
 import { requireEncryptionKey } from '@/lib/crypto/require-key';
 import { openMerchantSecret, sealForMerchant } from '@/lib/vault/merchant-secret';
 import { merchantIdForBusiness } from '@/lib/vault/vault-service';
+import { bytesToHex, nanoAddressFromPrivateKey } from '@/lib/nano';
 
-export type PayoutWalletFamily = 'evm';
+export type PayoutWalletFamily = 'evm' | 'nano';
+
+export const PAYOUT_WALLET_FAMILIES: readonly PayoutWalletFamily[] = ['evm', 'nano'];
 
 /** ERC-20 payout coins: contract + decimals. */
 export const EVM_PAYOUT_TOKENS: Record<string, { contract: string; decimals: number; native: string }> = {
@@ -36,7 +40,19 @@ const EVM_NATIVE = new Set(['ETH', 'POL', 'BNB']);
 
 export function payoutFamilyFor(cryptocurrency: string): PayoutWalletFamily | null {
   const c = cryptocurrency.toUpperCase();
+  if (c === 'NANO') return 'nano';
   return EVM_NATIVE.has(c) || c in EVM_PAYOUT_TOKENS ? 'evm' : null;
+}
+
+/** A fresh key pair for a family. The private key never leaves this module unsealed. */
+function generateKeyPair(family: PayoutWalletFamily): { address: string; privateKey: string } {
+  if (family === 'nano') {
+    const key = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(key);
+    return { address: nanoAddressFromPrivateKey(key), privateKey: bytesToHex(key) };
+  }
+  const wallet = ethers.Wallet.createRandom();
+  return { address: wallet.address, privateKey: wallet.privateKey };
 }
 
 export interface PayoutWalletRow {
@@ -78,7 +94,7 @@ export async function ensurePayoutWallet(
 
   const merchantId = await merchantIdForBusiness(businessId);
   if (!merchantId) throw new Error('Business not found');
-  const wallet = ethers.Wallet.createRandom();
+  const wallet = generateKeyPair(family);
   // Throws VaultMissingError before anything is stored when there is no vault.
   const sealed = await sealForMerchant(merchantId, wallet.privateKey, payoutKeyAad(businessId, family, wallet.address));
   const { error } = await supabase.from('business_payout_wallets').insert({
