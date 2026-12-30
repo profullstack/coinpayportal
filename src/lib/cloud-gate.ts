@@ -189,6 +189,9 @@ export function judgeCloudClient(request: Request, pathname: string): CloudVerdi
   ensureFresh();
 
   if (pathname.startsWith('/api/')) return { charge: false, reason: 'api route' };
+  // The MCP server: ChatGPT and Claude call it from cloud addresses, and it
+  // checks its own OAuth token.
+  if (pathname === '/mcp') return { charge: false, reason: 'mcp server' };
   if (MACHINE_PATHS.test(pathname)) return { charge: false, reason: 'installer or discovery file' };
   if (PAYER_PATHS.test(pathname)) return { charge: false, reason: 'payer page' };
 

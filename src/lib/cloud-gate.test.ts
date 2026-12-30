@@ -38,6 +38,10 @@ afterEach(() => {
 });
 
 describe('judgeCloudClient', () => {
+  it('never charges the MCP server: ChatGPT and Claude call it from cloud addresses', () => {
+    expect(judgeCloudClient(req({ 'x-forwarded-for': CLOUD_IP }), '/mcp')).toEqual({ charge: false, reason: 'mcp server' });
+  });
+
   it('charges a cloud address on a page route', () => {
     const v = judgeCloudClient(req({ 'x-forwarded-for': CLOUD_IP }), '/reputation');
     expect(v.charge).toBe(true);

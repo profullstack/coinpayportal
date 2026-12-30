@@ -5,6 +5,7 @@ describe('dcrRedirectAllowed', () => {
   it('accepts the hosted connector callbacks verbatim', () => {
     expect(dcrRedirectAllowed('https://claude.ai/api/mcp/auth_callback')).toBe(true);
     expect(dcrRedirectAllowed('https://claude.com/api/mcp/auth_callback')).toBe(true);
+    expect(dcrRedirectAllowed('https://chatgpt.com/connector/oauth/aB3_x-9')).toBe(true);
     expect(dcrRedirectAllowed('https://chatgpt.com/connector_platform_oauth_redirect')).toBe(true);
     expect(dcrRedirectAllowed('https://c0mpute.com/api/v1/chat/plugins/callback')).toBe(true);
     expect(dcrRedirectAllowed('https://infernetprotocol.com/api/v1/plugins/callback')).toBe(true);
@@ -20,6 +21,12 @@ describe('dcrRedirectAllowed', () => {
     for (const uri of [
       'https://evil.example/cb',
       'https://claude.ai/api/mcp/auth_callback?x=1',
+      'https://chatgpt.com/connector/oauth/',
+      'https://chatgpt.com/connector/oauth/a/b',
+      'https://chatgpt.com/connector/oauth/a?next=https://evil.example',
+      'https://chatgpt.com/connector/oauth/../../evil',
+      'https://chatgpt.com.evil.example/connector/oauth/a',
+      'http://chatgpt.com/connector/oauth/a',
       'https://claude.ai.evil.example/api/mcp/auth_callback',
       'https://c0mpute.com/api/v1/chat/plugins/callback/../x',
       'https://evil.c0mpute.com/api/v1/chat/plugins/callback',
