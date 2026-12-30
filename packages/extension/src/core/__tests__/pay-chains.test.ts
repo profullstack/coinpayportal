@@ -37,6 +37,12 @@ describe('toPayChain', () => {
     expect(toPayChain('USDT')).toBe('USDT_SOL');
   });
 
+  it('maps Nano by its chain code and its XNO ticker', () => {
+    expect(toPayChain('nano')).toBe('NANO');
+    expect(toPayChain('XNO')).toBe('NANO');
+    expect(signingChain('NANO')).toBe('NANO');
+  });
+
   it('returns null for anything unsignable rather than guessing', () => {
     // Guessing a chain here would send real funds to the wrong network.
     expect(toPayChain('DOGE')).toBeNull();

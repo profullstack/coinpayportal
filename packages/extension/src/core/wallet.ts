@@ -158,7 +158,7 @@ export class WalletService {
   async addresses(): Promise<Record<string, ChainAddress[]>> {
     await this.#migrateAccountsToChains();
     const stored = await this.local.get<Record<string, ChainAddress[]>>(LOCAL_CHAIN_ADDRESSES);
-    if (stored && Object.keys(stored).length) return stored;
+    if (stored && Object.keys(stored).length) return this.#addMissingChains(stored);
 
     // A wallet from before this layout, or one whose book was never written.
     const seed = await this.requireSeed();
@@ -168,6 +168,26 @@ export class WalletService {
     }
     await this.local.set(LOCAL_CHAIN_ADDRESSES, book);
     return book;
+  }
+
+  /**
+   * A book written before a chain joined the defaults (NANO) has no entry for
+   * it. Derive index 0 of each missing chain while the wallet is unlocked, so
+   * existing wallets gain the chain on their next unlock; nothing already in
+   * the book changes. While locked there is no seed, so the book is returned
+   * as stored.
+   */
+  async #addMissingChains(book: Record<string, ChainAddress[]>): Promise<Record<string, ChainAddress[]>> {
+    const missing = this.chains.filter((chain) => !book[chain]?.length);
+    if (!missing.length) return book;
+    const b64 = await this.session.get<string>(SESSION_SEED);
+    if (!b64) return book;
+    const next = { ...book };
+    for (const derived of deriveAllAddresses(b64ToBytes(b64), missing, 0)) {
+      next[derived.chain] = [{ index: 0, address: derived.address, tokens: derived.tokens }];
+    }
+    await this.local.set(LOCAL_CHAIN_ADDRESSES, next);
+    return next;
   }
 
   /** Flattened view: one entry per derived address. */

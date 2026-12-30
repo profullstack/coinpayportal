@@ -123,6 +123,10 @@ function settleDelayMs(chain: NativeChain): number {
       return 1500;
     case 'SOL':
       return 1000;
+    // A published block is in the node's ledger at once, so the next prepare
+    // already builds on it; the pause only spaces out the node calls.
+    case 'NANO':
+      return 1000;
   }
 }
 
@@ -252,6 +256,8 @@ export async function runBatchPayments(
     try {
       const result = await signTransaction({
         unsigned_tx: prepared.unsigned_tx,
+        // Nano checks the send block against this before signing.
+        expected: { to_address: request.to, amount: request.amount },
         privateKey: Array.from(privateKey, (b) => b.toString(16).padStart(2, '0')).join(''),
       });
       signed = result.signed_tx;

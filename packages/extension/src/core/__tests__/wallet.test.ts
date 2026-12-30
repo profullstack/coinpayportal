@@ -22,7 +22,7 @@ describe('WalletService lifecycle', () => {
   it('creates a wallet, returns a 12-word mnemonic once, derives all chains', async () => {
     const { mnemonic, accounts } = await ctx.svc.create('pw');
     expect(mnemonic.split(' ')).toHaveLength(12);
-    expect(accounts.map((a) => a.chain).sort()).toEqual(['BCH', 'BTC', 'ETH', 'POL', 'SOL']);
+    expect(accounts.map((a) => a.chain).sort()).toEqual(['BCH', 'BTC', 'ETH', 'NANO', 'POL', 'SOL']);
     expect(await ctx.svc.isInitialized()).toBe(true);
     expect(await ctx.svc.isUnlocked()).toBe(true);
   });
@@ -68,7 +68,7 @@ describe('WalletService lifecycle', () => {
   it('beginCreate does not persist until confirmCreate (backup gate)', async () => {
     const { mnemonic, accounts } = await ctx.svc.beginCreate();
     expect(mnemonic.split(' ')).toHaveLength(12);
-    expect(accounts).toHaveLength(5);
+    expect(accounts).toHaveLength(6);
     // Not usable yet: no vault persisted.
     expect(await ctx.svc.isInitialized()).toBe(false);
     expect(Object.keys(ctx.local.snapshot())).not.toContain('vault');
@@ -181,5 +181,34 @@ describe('addresses per chain (the web wallet model)', () => {
 
     const book = await legacy.svc.addresses();
     expect(book.ETH).toEqual([{ index: 0, address: '0xlegacy', tokens: [] }]);
+  });
+});
+
+describe('chains added after a wallet was created', () => {
+  it('derives a missing default chain (NANO) on the next unlocked read, keeping the rest', async () => {
+    const local = new MemoryStorage();
+    const session = new MemoryStorage();
+    const before = new WalletService(local, session, ['BTC', 'ETH', 'SOL', 'POL', 'BCH']);
+    await before.import(TEST_MNEMONIC, 'pw');
+    const old = await before.addresses();
+    expect(old.NANO).toBeUndefined();
+
+    const after = new WalletService(local, session);
+    const book = await after.addresses();
+    expect(book.NANO).toEqual([{ index: 0, address: 'nano_1p6hocygi1pzjidi3hho3wn85qiw3ykapg7khu9b45dwf7momgqoytn1c1jz', tokens: [] }]);
+    for (const chain of Object.keys(old)) expect(book[chain]).toEqual(old[chain]);
+    // Persisted, so the next read does not derive again.
+    expect((await new WalletService(local, session).addresses()).NANO).toEqual(book.NANO);
+  });
+
+  it('leaves the book untouched while locked (no seed to derive with)', async () => {
+    const local = new MemoryStorage();
+    const session = new MemoryStorage();
+    const before = new WalletService(local, session, ['BTC', 'ETH', 'SOL', 'POL', 'BCH']);
+    await before.import(TEST_MNEMONIC, 'pw');
+    await before.lock();
+
+    const book = await new WalletService(local, session).addresses();
+    expect(book.NANO).toBeUndefined();
   });
 });

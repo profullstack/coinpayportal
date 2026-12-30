@@ -13,7 +13,8 @@
  * the web wallet's original against shared vectors and asserts equal output —
  * per PRD P0-4.
  *
- * Supported chains: EVM (ETH/POL, native + ERC-20), BTC/BCH (legacy P2PKH), SOL.
+ * Supported chains: EVM (ETH/POL, native + ERC-20), BTC/BCH (legacy P2PKH), SOL,
+ * NANO (the SDK's checked block signer, anchored to the server's frontier).
  * After signing, private key material is zeroed from memory.
  */
 
@@ -23,6 +24,13 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
 import { ripemd160 as nobleRipemd160 } from '@noble/hashes/legacy.js';
+import {
+  hashNanoStateBlock,
+  nanoAddressFromPrivateKey,
+  normalizeNanoAddress,
+  signNanoPreparedBlocks,
+  xnoToRaw,
+} from '@profullstack/coinpay/nano';
 
 // ── Unsigned-tx shapes (mirror src/lib/web-wallet/prepare-tx.ts) ──────────────
 
@@ -72,16 +80,42 @@ export interface SOLUnsignedTx {
   tokenMint?: string;
 }
 
-export type UnsignedTransactionData = EVMUnsignedTx | BTCUnsignedTx | SOLUnsignedTx;
+export interface NanoStateBlockData {
+  type?: 'state';
+  account: string;
+  previous: string;
+  representative: string;
+  balance: string; // raw
+  link: string;
+  work?: string;
+  signature?: string;
+}
+
+/** Nano: the server pockets receivables first, then sends (see web-wallet/nano.ts). */
+export interface NanoUnsignedTx {
+  type: 'nano';
+  account: string;
+  /** null when the account is unopened (the first block is an open block). */
+  frontier_block: NanoStateBlockData | null;
+  blocks: { subtype: 'send' | 'receive' | 'open' | 'change'; block: NanoStateBlockData; hash: string }[];
+}
+
+export type UnsignedTransactionData = EVMUnsignedTx | BTCUnsignedTx | SOLUnsignedTx | NanoUnsignedTx;
 
 export interface SignTransactionInput {
   unsigned_tx: UnsignedTransactionData;
   privateKey: string; // hex
+  /**
+   * What the caller intends to send. NANO requires it for a chain that ends in
+   * a send: the send block must pay exactly this recipient this amount.
+   * Ignored by other chains.
+   */
+  expected?: { to_address: string; amount: string };
 }
 
 export interface SignTransactionResult {
   signed_tx: string;
-  format: 'hex' | 'base64';
+  format: 'hex' | 'base64' | 'json';
 }
 
 // ── Hashing (browser-safe replacements for node:crypto) ───────────────────────
@@ -124,11 +158,66 @@ export async function signTransaction(input: SignTransactionInput): Promise<Sign
         return signBTCTransaction(unsigned_tx, keyBytes);
       case 'sol':
         return await signSOLTransaction(unsigned_tx, keyBytes);
+      case 'nano':
+        return signNanoTransaction(unsigned_tx, keyBytes, input.expected);
       default:
         throw new Error(`Unsupported transaction type: ${(unsigned_tx as any).type}`);
     }
   } finally {
     clearBuffer(keyBytes);
+  }
+}
+
+// ── NANO (state blocks, ed25519-blake2b) ──────────────────────────────────────
+
+const ZERO_HASH = '0'.repeat(64);
+
+/**
+ * Sign a server-prepared Nano chain, the same checks as the web wallet's signer:
+ * every block is this key's account, hashes to what the server claimed (the
+ * SDK recomputes each hash), chains from the frontier the server reported, and
+ * the one send pays exactly the intended recipient the intended amount.
+ * A chain with a send is refused without that intent.
+ */
+function signNanoTransaction(
+  tx: NanoUnsignedTx,
+  privateKey: Buffer,
+  expected: SignTransactionInput['expected'],
+): SignTransactionResult {
+  const key = new Uint8Array(privateKey);
+  try {
+    if (key.length !== 32) throw new Error('Nano private key must be 32 bytes');
+    const account = nanoAddressFromPrivateKey(key);
+    if (normalizeNanoAddress(tx.account) !== account) {
+      throw new Error('Refusing to sign Nano transaction: it is not for this wallet');
+    }
+    const blocks = Array.isArray(tx.blocks) ? tx.blocks : [];
+    const first = blocks[0]?.block;
+    if (!first) throw new Error('Refusing to sign Nano transaction: no blocks');
+
+    // Anchor the chain: block 0 must build on the frontier the server reported.
+    const frontier = tx.frontier_block;
+    if (frontier && normalizeNanoAddress(frontier.account) !== account) {
+      throw new Error('Refusing to sign Nano transaction: frontier belongs to another account');
+    }
+    const anchor = frontier ? hashNanoStateBlock(frontier) : ZERO_HASH;
+    if (String(first.previous || ZERO_HASH).toUpperCase() !== anchor.toUpperCase()) {
+      throw new Error('Refusing to sign Nano transaction: it does not build on the account frontier');
+    }
+
+    const hasSend = blocks.some((b) => b.subtype === 'send');
+    if (hasSend && !expected) {
+      throw new Error('Refusing to sign a Nano send without the intended recipient and amount');
+    }
+    const signed = signNanoPreparedBlocks(tx, key, {
+      previousBalanceRaw: frontier ? frontier.balance : '0',
+      ...(hasSend && expected
+        ? { destination: expected.to_address, amountRaw: xnoToRaw(expected.amount) }
+        : {}),
+    });
+    return { signed_tx: JSON.stringify({ type: 'nano', blocks: signed }), format: 'json' };
+  } finally {
+    key.fill(0);
   }
 }
 

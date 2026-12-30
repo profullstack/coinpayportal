@@ -9,6 +9,8 @@
  *   secp256k1 (BTC/BCH/ETH/POL) — BIP32 via @scure/bip32, path
  *                                 m/44'/<coinType>'/0'/0/<index>
  *   ed25519   (SOL)             — SLIP-0010, path m/44'/501'/<index>'/0'
+ *   ed25519   (NANO)            — SLIP-0010, path m/44'/165'/<index>' (the key
+ *                                 signs with Nano's ed25519-blake2b)
  *
  * "Verbatim" is not taken on faith: `__tests__/private-keys.test.ts` derives a
  * key here, computes its address, and asserts it equals the SDK's
@@ -32,12 +34,14 @@ const COIN_TYPES: Record<NativeChain, number> = {
   ETH: 60,
   POL: 60, // EVM: shares the ETH path (and therefore the ETH address)
   SOL: 501,
+  NANO: 165,
 };
 
 /** The SDK's `getDerivationPath()` for the chains this extension derives. */
 export function derivationPath(chain: NativeChain, index = 0): string {
   const coinType = COIN_TYPES[chain];
   if (chain === 'SOL') return `m/44'/${coinType}'/${index}'/0'`;
+  if (chain === 'NANO') return `m/44'/${coinType}'/${index}'`;
   return `m/44'/${coinType}'/0'/0/${index}`;
 }
 
@@ -78,7 +82,7 @@ function deriveEd25519Key(seed: Uint8Array, path: string): Uint8Array {
 export function derivePrivateKey(seed: Uint8Array, chain: NativeChain, index = 0): Uint8Array {
   const path = derivationPath(chain, index);
 
-  if (chain === 'SOL') {
+  if (chain === 'SOL' || chain === 'NANO') {
     return deriveEd25519Key(seed, path);
   }
 
