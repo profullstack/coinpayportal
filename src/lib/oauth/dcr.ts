@@ -29,6 +29,13 @@ export const DCR_HOSTED_REDIRECTS: ReadonlySet<string> = new Set([
   'https://infernetprotocol.com/api/v1/plugins/callback',
 ]);
 
+/**
+ * ChatGPT gives each app its own callback, https://chatgpt.com/connector/oauth/<id>,
+ * unless the server supports RFC 9207 `iss` (developers.openai.com/apps-sdk/build/auth).
+ * One path segment on that exact host, nothing after it.
+ */
+const CHATGPT_APP_CALLBACK = /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,200}$/;
+
 const DCR_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** The most a dynamically registered client may ever be granted. */
@@ -49,7 +56,7 @@ export type DcrClient = {
 /** Is this redirect URI one an open registration may name? */
 export function dcrRedirectAllowed(raw: unknown): boolean {
   if (typeof raw !== 'string' || raw.length > 2000 || raw.includes('#')) return false;
-  if (DCR_HOSTED_REDIRECTS.has(raw)) return true;
+  if (DCR_HOSTED_REDIRECTS.has(raw) || CHATGPT_APP_CALLBACK.test(raw)) return true;
   let u: URL;
   try {
     u = new URL(raw);
@@ -87,7 +94,7 @@ export function parseRegistration(body: unknown): { ok: true; client: DcrClient 
         error: 'invalid_redirect_uri',
         error_description:
           `redirect_uri not allowed for open registration: ${String(bad).slice(0, 200)}. Allowed: ` +
-          `${[...DCR_HOSTED_REDIRECTS].join(', ')}, or http://localhost, http://127.0.0.1 or http://[::1] on any port. ` +
+          `${[...DCR_HOSTED_REDIRECTS].join(', ')}, https://chatgpt.com/connector/oauth/<id>, or http://localhost, http://127.0.0.1 or http://[::1] on any port. ` +
           'Register other apps from the CoinPay dashboard (Settings > OAuth apps).',
       },
     };
