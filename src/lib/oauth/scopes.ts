@@ -52,7 +52,7 @@ export const SCOPE_INFO: Record<OAuthScope, ScopeInfo> = {
     icon: '⚠️',
     sensitive: true,
   },
-  // The remote MCP server (/api/mcp) and nothing else accepts this scope; the
+  // The remote MCP server (/mcp) and nothing else accepts this scope; the
   // merchant API still requires `merchant`. See src/lib/mcp/.
   invoices: {
     label: 'Invoices and projects',

@@ -1,5 +1,5 @@
 /**
- * Who a request to /api/mcp acts for.
+ * Who a request to /mcp acts for.
  *
  * Only a CoinPay OAuth 2.1 access token carrying the `invoices` scope is
  * accepted, and the user is its `sub` (never an email: CoinPay emails are

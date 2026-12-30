@@ -1,6 +1,6 @@
 /**
  * OAuth 2.0 Protected Resource Metadata (RFC 9728) for the remote MCP server.
- * GET /.well-known/oauth-protected-resource  (also served at .../api/mcp)
+ * GET /.well-known/oauth-protected-resource  (also served at .../mcp)
  */
 import { NextResponse } from 'next/server';
 import { protectedResourceMetadata } from '@/lib/mcp/resource';
