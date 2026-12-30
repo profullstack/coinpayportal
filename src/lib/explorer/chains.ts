@@ -20,6 +20,7 @@ export const EXPLORER_CHAINS: readonly ExplorerChain[] = [
   { id: 'sol', name: 'Solana', symbol: 'SOL', family: 'solana', decimals: 9 },
   { id: 'xrp', name: 'XRP Ledger', symbol: 'XRP', family: 'xrp', decimals: 6 },
   { id: 'ada', name: 'Cardano', symbol: 'ADA', family: 'cardano', decimals: 6 },
+  { id: 'nano', name: 'Nano', symbol: 'XNO', family: 'nano', decimals: 30 },
 ];
 
 export function getChain(id: string): ExplorerChain | undefined {

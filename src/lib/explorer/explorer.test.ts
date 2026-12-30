@@ -128,9 +128,11 @@ describe('classifySearch', () => {
     expect(out[0].chainId).toBe('btc');
   });
 
-  it('treats a bare number as a block height on every chain', () => {
+  it('treats a bare number as a block height on every chain that numbers its blocks', () => {
     const out = classifySearch('800000');
-    expect(out).toHaveLength(EXPLORER_CHAINS.length);
+    // Nano blocks are addressed by hash only.
+    expect(out).toHaveLength(EXPLORER_CHAINS.filter((c) => c.family !== 'nano').length);
+    expect(out.some((c) => c.chainId === 'nano')).toBe(false);
     expect(out.every((c) => c.kind === 'block')).toBe(true);
   });
 
