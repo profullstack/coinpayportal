@@ -20,6 +20,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ripemd160 } from '@noble/hashes/legacy.js';
+import { blake2b } from '@noble/hashes/blake2.js';
 
 import { derivePrivateKey, derivePrivateKeyHex, derivationPath } from '../private-keys.js';
 import { seedFromMnemonic } from '../derivation.js';
@@ -100,6 +101,29 @@ function cashAddrHash160(address: string): string {
     .join('');
 }
 
+const NANO_ALPHABET = '13456789abcdefghijkmnopqrstuwxyz';
+
+/** Nano address from an ed25519-blake2b key: base32 of the key, then blake2b-40 reversed. */
+function nanoAddress(privateKey: Uint8Array): string {
+  const h = blake2b(privateKey, { dkLen: 64 });
+  const scalar = h.slice(0, 32);
+  scalar[0]! &= 248;
+  scalar[31]! &= 127;
+  scalar[31]! |= 64;
+  let n = 0n;
+  for (let i = 31; i >= 0; i--) n = (n << 8n) | BigInt(scalar[i]!);
+  const pub = ed25519.Point.BASE.multiply(n % ed25519.Point.Fn.ORDER).toBytes();
+  const b32 = (bytes: Uint8Array, digits: number) => {
+    let v = 0n;
+    for (const b of bytes) v = (v << 8n) | BigInt(b);
+    let out = '';
+    for (let i = digits - 1; i >= 0; i--) out += NANO_ALPHABET[Number((v >> BigInt(5 * i)) & 31n)];
+    return out;
+  };
+  const checksum = blake2b(pub, { dkLen: 5 }).reverse();
+  return 'nano_' + b32(pub, 52) + b32(checksum, 8);
+}
+
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -115,6 +139,9 @@ describe('derivationPath', () => {
     expect(derivationPath('SOL', 0)).toBe("m/44'/501'/0'/0'");
     expect(derivationPath('SOL', 3)).toBe("m/44'/501'/3'/0'");
     expect(derivationPath('ETH', 3)).toBe("m/44'/60'/0'/0/3");
+    // Nano: SLIP-0010 ed25519, every segment hardened.
+    expect(derivationPath('NANO', 0)).toBe("m/44'/165'/0'");
+    expect(derivationPath('NANO', 2)).toBe("m/44'/165'/2'");
   });
 });
 
@@ -136,6 +163,9 @@ describe('derivePrivateKey ↔ SDK deriveAddress parity', () => {
         break;
       case 'SOL':
         expect(base58Encode(ed25519.getPublicKey(key))).toBe(expected);
+        break;
+      case 'NANO':
+        expect(nanoAddress(key)).toBe(expected);
         break;
     }
   });

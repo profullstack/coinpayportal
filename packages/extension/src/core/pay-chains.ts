@@ -29,7 +29,8 @@ export type PayChain =
   | 'USDC_BASE'
   | 'USDT_ETH'
   | 'USDT_POL'
-  | 'USDT_SOL';
+  | 'USDT_SOL'
+  | 'NANO';
 
 export const PAY_CHAINS: readonly PayChain[] = [
   'BTC',
@@ -44,6 +45,7 @@ export const PAY_CHAINS: readonly PayChain[] = [
   'USDT_ETH',
   'USDT_POL',
   'USDT_SOL',
+  'NANO',
 ];
 
 export function isPayChain(value: string): value is PayChain {
@@ -70,6 +72,8 @@ const SIGNING_CHAIN: Record<PayChain, NativeChain> = {
   USDT_ETH: 'ETH',
   USDT_POL: 'POL',
   USDT_SOL: 'SOL',
+  // Nano has its own ed25519 key and account chain: one send at a time.
+  NANO: 'NANO',
 };
 
 export function signingChain(chain: PayChain): NativeChain {
@@ -112,6 +116,9 @@ export function toPayChain(value: string | null | undefined): PayChain | null {
   switch (normalized) {
     case 'MATIC':
       return 'POL';
+    // Nano's ticker is XNO; CoinPay payment records use `nano`.
+    case 'XNO':
+      return 'NANO';
     // Bare `USDC`/`USDT` are ambiguous across chains. CoinPay's own
     // `preferredCoinToPaymentCurrency` resolves bare USDC to Solana, so we
     // match that rather than inventing a different default.
@@ -161,5 +168,7 @@ export function payChainLabel(chain: PayChain): string {
       return 'USDT on Polygon';
     case 'USDT_SOL':
       return 'USDT on Solana';
+    case 'NANO':
+      return 'Nano';
   }
 }

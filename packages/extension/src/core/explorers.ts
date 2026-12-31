@@ -28,6 +28,7 @@ const EXPLORER_TX_URLS: Record<string, string> = {
   DOGE: 'https://blockchair.com/dogecoin/transaction/',
   XRP: 'https://xrpscan.com/tx/',
   ADA: 'https://cardanoscan.io/transaction/',
+  NANO: 'https://nanexplorer.com/nano/blocks/',
   // LN is deliberately absent: Lightning payments never hit a chain, so there
   // is nothing for an explorer to show. A link would be a dead end.
 };

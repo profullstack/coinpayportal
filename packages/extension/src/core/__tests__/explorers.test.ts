@@ -34,6 +34,7 @@ describe('explorerTxUrl', () => {
 
   it('has no link for Lightning', () => {
     // Lightning payments never touch a chain — a link would be a dead end.
+    expect(explorerTxUrl('NANO', 'ABC123')).toBe('https://nanexplorer.com/nano/blocks/ABC123');
     expect(explorerTxUrl('LN', 'anything')).toBeNull();
     expect(hasExplorer('LN')).toBe(false);
   });

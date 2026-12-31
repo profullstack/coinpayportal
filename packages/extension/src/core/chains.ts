@@ -8,9 +8,13 @@
  *
  * IMPORTANT (see docs/BROWSER_EXTENSION_PRD.md §4): BTC here is legacy P2PKH
  * (`m/44'/0'`, `1...` addresses) to match the web wallet — NOT SegWit.
+ *
+ * NANO is SLIP-0010 ed25519 at `m/44'/165'/<index>'` with Nano's blake2b
+ * signatures, the same path and address as the web wallet and the SDK's
+ * `deriveAddress(seed, 'NANO')`.
  */
 
-export type NativeChain = 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL';
+export type NativeChain = 'BTC' | 'BCH' | 'ETH' | 'POL' | 'SOL' | 'NANO';
 
 export interface ChainMeta {
   /** SDK chain id (as accepted by `deriveAddress`). */
@@ -33,10 +37,16 @@ export const CHAINS: Record<NativeChain, ChainMeta> = {
   ETH: { id: 'ETH', label: 'Ethereum', symbol: 'ETH', decimals: 18, curve: 'secp256k1', tokens: ['USDC'] },
   POL: { id: 'POL', label: 'Polygon', symbol: 'POL', decimals: 18, curve: 'secp256k1', tokens: ['USDC'] },
   SOL: { id: 'SOL', label: 'Solana', symbol: 'SOL', decimals: 9, curve: 'ed25519', tokens: ['USDC'] },
+  NANO: { id: 'NANO', label: 'Nano', symbol: 'XNO', decimals: 30, curve: 'ed25519', tokens: [] },
 };
 
-/** Default chains derived on wallet creation (matches SDK DEFAULT_CHAINS). */
-export const DEFAULT_CHAINS: readonly NativeChain[] = ['BTC', 'ETH', 'SOL', 'POL', 'BCH'];
+/**
+ * Default chains derived on wallet creation: the SDK's DEFAULT_CHAINS plus NANO.
+ * The SDK leaves NANO out only because its `wallet create` may register with a
+ * server that predates the chain; this extension registers with the CoinPay
+ * portal, which accepts NANO addresses (`validateAddress` / `m/44'/165'/i'`).
+ */
+export const DEFAULT_CHAINS: readonly NativeChain[] = ['BTC', 'ETH', 'SOL', 'POL', 'BCH', 'NANO'];
 
 export function isNativeChain(value: string): value is NativeChain {
   return value in CHAINS;
