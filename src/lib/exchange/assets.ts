@@ -34,6 +34,7 @@ const ASSETS: AssetInfo[] = [
   { symbol: 'XRP', name: 'XRP', chain: 'XRP', decimals: 6, thorchain: 'XRP.XRP' },
   { symbol: 'POL', name: 'Polygon', chain: 'POL', decimals: 18 },
   { symbol: 'ADA', name: 'Cardano', chain: 'ADA', decimals: 6 },
+  { symbol: 'NANO', name: 'Nano', chain: 'NANO', decimals: 30 },
   {
     symbol: 'USDC_ETH', name: 'USDC (Ethereum)', chain: 'ETH', decimals: 6, contract: USDC_ETH,
     thorchain: `ETH.USDC-${USDC_ETH.toUpperCase()}`,
@@ -53,7 +54,7 @@ const ASSETS: AssetInfo[] = [
 ];
 
 /** Legacy bare symbols the old swap API accepted. */
-const ALIASES: Record<string, ExchangeAsset> = { USDC: 'USDC_ETH', USDT: 'USDT_ETH' };
+const ALIASES: Record<string, ExchangeAsset> = { USDC: 'USDC_ETH', USDT: 'USDT_ETH', XNO: 'NANO' };
 
 const BY_SYMBOL = new Map(ASSETS.map((a) => [a.symbol, a]));
 

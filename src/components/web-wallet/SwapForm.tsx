@@ -12,9 +12,9 @@ import { getActiveWallet } from '@/lib/web-wallet/wallet-registry';
 import type { WalletChain } from '@/lib/web-wallet/identity';
 import { isWalletExecutable, type ExchangeQuote } from '@/lib/wallet-sdk/exchange';
 
-// All coins supported for swaps (must match changenow.ts SWAP_SUPPORTED_COINS)
+// Coins offered for swaps: changenow.ts SWAP_SUPPORTED_COINS, plus NANO (routed by Nanswap)
 const SWAP_COINS = [
-  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'BNB', 'DOGE', 'XRP', 'ADA',
+  'BTC', 'BCH', 'ETH', 'POL', 'SOL', 'BNB', 'DOGE', 'XRP', 'ADA', 'NANO',
   'USDT', 'USDT_ETH', 'USDT_POL', 'USDT_SOL',
   'USDC', 'USDC_ETH', 'USDC_POL', 'USDC_SOL',
 ];
@@ -30,6 +30,7 @@ const EXPLORER_TX_URLS: Record<string, string> = {
   DOGE: 'https://dogechain.info/tx/',
   XRP: 'https://xrpscan.com/tx/',
   ADA: 'https://cardanoscan.io/transaction/',
+  NANO: 'https://nanexplorer.com/nano/blocks/',
   USDT: 'https://etherscan.io/tx/',
   USDT_ETH: 'https://etherscan.io/tx/',
   USDT_POL: 'https://polygonscan.com/tx/',
@@ -67,7 +68,7 @@ interface QuoteSet {
   disclosure: string;
 }
 
-const PROVIDER_LABELS: Record<string, string> = { near_intents: 'NEAR Intents', changenow: 'ChangeNOW', thorchain: 'THORChain' };
+const PROVIDER_LABELS: Record<string, string> = { near_intents: 'NEAR Intents', changenow: 'ChangeNOW', thorchain: 'THORChain', nanswap: 'Nanswap' };
 
 function toQuote(q: ExchangeQuote): Quote {
   const inN = parseFloat(q.amountIn);

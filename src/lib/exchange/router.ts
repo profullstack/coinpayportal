@@ -11,6 +11,7 @@ import { compareDecimal } from './decimal';
 import { evaluatePolicy } from './policy';
 import { NearIntentsAdapter } from './providers/near-intents';
 import { ChangeNowAdapter } from './providers/changenow';
+import { NanswapAdapter } from './providers/nanswap';
 import { ThorchainAdapter } from './providers/thorchain';
 import {
   ExchangeError,
@@ -25,7 +26,7 @@ const PER_PROVIDER_TIMEOUT_MS = 10_000;
 let registry: ExchangeAdapter[] | null = null;
 
 export function getAdapters(): ExchangeAdapter[] {
-  registry ??= [new ThorchainAdapter(), new ChangeNowAdapter(), new NearIntentsAdapter()];
+  registry ??= [new ThorchainAdapter(), new ChangeNowAdapter(), new NearIntentsAdapter(), new NanswapAdapter()];
   return registry;
 }
 
