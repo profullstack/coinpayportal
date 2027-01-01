@@ -17,6 +17,7 @@
 
 import { ethers } from 'ethers';
 import { getGasRelayer } from '@/lib/wallets/evm-gas';
+import { pricesNewState } from '@/lib/wallets/state-gas';
 import { withRelayerNonce } from '@/lib/wallets/nonce-lane';
 import type { SystemBlockchain } from '@/lib/wallets/system-wallet';
 import { evmChainId, type V2Authorization } from './v2';
@@ -53,6 +54,19 @@ export const EIP3009_ABI = [
 
 /** Gas limit for a `transferWithAuthorization` call. */
 export const TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT = 150_000n;
+/**
+ * The same on Ethereum from Glamsterdam (EIP-8037): the call always writes a
+ * new authorization-nonce slot (97,920 gas) and, for a payee holding no USDC
+ * yet, a new balance slot too. About 250,000 at worst; 150,000 would be mined,
+ * charged and reverted.
+ */
+export const GLAMSTERDAM_TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT = 320_000n;
+
+export function transferWithAuthorizationGasLimit(chainId: number | bigint): bigint {
+  return pricesNewState(chainId)
+    ? GLAMSTERDAM_TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT
+    : TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT;
+}
 
 /** Which system wallet family funds the relayer on a given chain. */
 const CHAIN_TO_SYSTEM_WALLET: Record<number, SystemBlockchain> = {
@@ -137,7 +151,8 @@ export async function settleExactEvmV2({
     throw new SettleV2Error(`Malformed signature: ${(err as Error).message}`, false);
   }
 
-  const estimatedCost = await estimateCost(provider);
+  const gasLimit = transferWithAuthorizationGasLimit(chainId);
+  const estimatedCost = await estimateCost(provider, gasLimit);
   if (relayer.balance < estimatedCost) {
     throw new SettleV2Error(
       `Gas relayer ${relayer.address} has ${ethers.formatEther(relayer.balance)} on chain ` +
@@ -160,7 +175,7 @@ export async function settleExactEvmV2({
       sig.v,
       sig.r,
       sig.s,
-      { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT },
+      { gasLimit },
     );
   } catch (err) {
     throw new SettleV2Error(
@@ -184,7 +199,7 @@ export async function settleExactEvmV2({
         sig.v,
         sig.r,
         sig.s,
-        { gasLimit: TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT, nonce },
+        { gasLimit, nonce },
       ),
     );
   } catch (err) {
@@ -208,8 +223,8 @@ export async function settleExactEvmV2({
   return { txHash: tx.hash, relayerAddress: relayer.address, confirmed: true };
 }
 
-async function estimateCost(provider: ethers.Provider): Promise<bigint> {
+async function estimateCost(provider: ethers.Provider, gasLimit: bigint): Promise<bigint> {
   const fee = await provider.getFeeData();
   const price = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
-  return price * TRANSFER_WITH_AUTHORIZATION_GAS_LIMIT;
+  return price * gasLimit;
 }

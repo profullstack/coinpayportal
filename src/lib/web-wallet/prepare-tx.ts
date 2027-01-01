@@ -187,6 +187,40 @@ function getRpcEndpoints(): Record<string, string> {
 // EVM Transaction Preparation
 // ──────────────────────────────────────────────
 
+/** Never prepare an EVM send with more gas than this, whatever an estimate says. */
+const MAX_EVM_SEND_GAS = 1_000_000;
+
+/**
+ * The gas limit for this exact send, from the node.
+ *
+ * The fee quote (fees.ts) does not know the recipient, so its fixed 21,000 /
+ * 65,000 are only a starting point. From Ethereum's Glamsterdam upgrade
+ * (EIP-2780 + EIP-8037, targeted for 2027-01-26) ETH to an address that was
+ * never used takes 204,600 gas and USDC to a holder with no balance about
+ * 170,000. With too little gas the transaction is still mined and the fee is
+ * lost, so the real figure is asked for here. Token calls get 25% headroom; a
+ * plain transfer's cost is exact. An estimate that fails keeps the quote's
+ * limit, which is what every send used before.
+ */
+async function estimateEvmGasLimit(
+  chain: WalletChain,
+  call: { from: string; to: string; value: string; data?: string },
+  fallback: number,
+  isToken: boolean
+): Promise<number> {
+  try {
+    const body = await evmRpcCall(chain, 'eth_estimateGas', [call]);
+    if (body.error || typeof body.result !== 'string') return fallback;
+    const estimate = Number(BigInt(body.result));
+    if (!Number.isFinite(estimate) || estimate <= 0) return fallback;
+    const limit = isToken ? Math.ceil(estimate * 1.25) : estimate;
+    if (limit > MAX_EVM_SEND_GAS) return fallback;
+    return isToken ? Math.max(limit, fallback) : Math.max(limit, 21_000);
+  } catch {
+    return fallback;
+  }
+}
+
 async function prepareEVMTransaction(
   from: string,
   to: string,
@@ -222,6 +256,9 @@ async function prepareEVMTransaction(
     const paddedTo = to.toLowerCase().replace('0x', '').padStart(64, '0');
     const paddedAmount = tokenAmount.toString(16).padStart(64, '0');
     const data = ERC20_TRANSFER_SELECTOR + paddedTo + paddedAmount;
+    const gasLimit = await estimateEvmGasLimit(
+      chain, { from, to: contractAddress, value: '0x0', data }, fee.gasLimit || 65_000, true
+    );
 
     return {
       type: 'evm',
@@ -229,7 +266,7 @@ async function prepareEVMTransaction(
       nonce,
       to: contractAddress,
       value: '0x0',
-      gasLimit: fee.gasLimit || 65_000,
+      gasLimit,
       maxFeePerGas: fee.maxFeePerGas || fee.gasPrice || '0',
       maxPriorityFeePerGas: fee.maxPriorityFeePerGas || '0',
       data,
@@ -239,14 +276,16 @@ async function prepareEVMTransaction(
 
   // Native transfer
   const valueWei = BigInt(Math.round(parseFloat(amount) * 1e18));
+  const value = '0x' + valueWei.toString(16);
+  const gasLimit = await estimateEvmGasLimit(chain, { from, to, value }, fee.gasLimit || 21_000, false);
 
   return {
     type: 'evm',
     chainId,
     nonce,
     to,
-    value: '0x' + valueWei.toString(16),
-    gasLimit: fee.gasLimit || 21_000,
+    value,
+    gasLimit,
     maxFeePerGas: fee.maxFeePerGas || fee.gasPrice || '0',
     maxPriorityFeePerGas: fee.maxPriorityFeePerGas || '0',
   };
@@ -568,6 +607,13 @@ async function refuseUnaffordableSol(
   return { error: verdict.message, code: verdict.code };
 }
 
+/** The quote restated for the gas limit the send will actually carry. */
+function withEvmGasLimit(fee: FeeEstimate, gasLimit: number): FeeEstimate {
+  if (!fee.gasLimit || fee.gasLimit === gasLimit) return fee;
+  const price = BigInt(fee.maxFeePerGas || fee.gasPrice || '0');
+  return { ...fee, gasLimit, fee: (Number(price * BigInt(gasLimit)) / 1e18).toString() };
+}
+
 /**
  * Prepare an unsigned transaction for signing by the client.
  * Stores the prepared tx in DB with a 5-minute TTL.
@@ -661,6 +707,7 @@ export async function prepareTransaction(
         unsignedTx = await prepareEVMTransaction(
           input.from_address, input.to_address, input.amount, chain, fee
         );
+        fee = withEvmGasLimit(fee, (unsignedTx as EVMUnsignedTx).gasLimit);
         break;
       case 'BTC':
       case 'BCH':

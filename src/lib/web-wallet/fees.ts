@@ -75,7 +75,13 @@ function getRpcEndpoints(): Record<string, string> {
 // Gas Limits
 // ──────────────────────────────────────────────
 
-/** Standard gas limits for different transaction types */
+/**
+ * Standard gas limits for different transaction types. These price the quote,
+ * which does not know the recipient. prepare-tx.ts replaces them with the
+ * node's estimate for the actual send: from Ethereum's Glamsterdam upgrade a
+ * first transfer to a new address costs far more (204,600 for ETH, ~170,000
+ * for USDC).
+ */
 const GAS_LIMITS = {
   ETH_TRANSFER: 21_000,
   ERC20_TRANSFER: 65_000,

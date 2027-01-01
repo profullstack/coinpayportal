@@ -623,15 +623,24 @@ export class EthereumProvider implements BlockchainProvider {
   /**
    * Gas for a native transfer to this recipient.
    *
-   * 21000 is only right for an account with no code. A contract wallet, or an
-   * EOA delegated with EIP-7702, runs code on receipt; at 21000 the transfer is
-   * mined, runs out of gas and reverts. An estimate that fails means the
-   * transfer would revert, so it is refused here, before anything is broadcast.
+   * 21000 is only right for an account that already exists and has no code.
+   * From Ethereum's Glamsterdam upgrade (EIP-2780 + EIP-8037, targeted for
+   * 2027-01-26) a transfer that creates the recipient's account takes 204,600;
+   * with 21,000 it is still mined and charged, but moves nothing. A contract
+   * wallet, or an EOA delegated with EIP-7702, runs code on receipt; at 21000
+   * the transfer is mined, runs out of gas and reverts. So every recipient is
+   * estimated. An estimate that fails means the transfer would revert, so it is
+   * refused here, before anything is broadcast.
    */
   protected async nativeTransferGasLimit(from: string, to: string, value: bigint): Promise<bigint> {
-    const code = await this.provider.getCode(to);
-    if (!code || code === '0x') return 21_000n;
-    const estimate = await this.provider.estimateGas({ from, to, value });
+    const [code, estimate] = await Promise.all([
+      this.provider.getCode(to),
+      this.provider.estimateGas({ from, to, value }),
+    ]);
+    // No code: the cost is fixed by the protocol (21,000, or 204,600 for a new
+    // account), so the estimate is exact and needs no margin. A margin would
+    // only be taken out of a full-balance sweep as gas that is never spent.
+    if (!code || code === '0x') return estimate < 21_000n ? 21_000n : estimate;
     const limit = (estimate * 12n) / 10n;
     if (limit > MAX_NATIVE_TRANSFER_GAS) {
       throw new Error(`Recipient contract needs too much gas (${estimate}) to receive a transfer`);

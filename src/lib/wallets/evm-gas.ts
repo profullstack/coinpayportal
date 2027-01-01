@@ -31,11 +31,85 @@ import { ethers } from 'ethers';
 import { deriveGasRelayerWallet } from './system-wallet';
 import type { SystemBlockchain } from './system-wallet';
 import { withRelayerNonce } from './nonce-lane';
+import { pricesNewState } from './state-gas';
 
-/** Enough for an ERC20 transfer/transferFrom on any of the chains we support. */
+/** Enough for an ERC20 transfer/transferFrom on Polygon and Base. */
 export const TOKEN_TRANSFER_GAS_LIMIT = 120_000n;
 /** `permit` is cheaper than a transfer but not free. */
 export const PERMIT_GAS_LIMIT = 100_000n;
+
+/**
+ * Ethereum's Glamsterdam upgrade (targeted for 2027-01-26 14:40 UTC; live on
+ * Sepolia since 2026-10-06 and Hoodi since 2026-12-15) prices new state by the
+ * byte. EIP-8037: a storage slot written from zero costs 97,920 gas instead of
+ * 20,000, and creating an account 183,600 instead of 25,000 (EIP-2780 moves
+ * that charge onto plain value transfers too). A gas limit that is too low is
+ * still mined and charged, so the old limits would lose the fee AND fail:
+ *
+ *   - a first `permit` from a payment address writes two new slots (nonce and
+ *     allowance): about 269,000.
+ *   - `transferFrom`/`transfer` to a holder with no balance yet writes one:
+ *     about 170,000.
+ *
+ * These limits are safe before the fork as well: gas that is not used is not
+ * charged. Only the relayer's balance check (limit x maxFee) needs more float.
+ */
+export const GLAMSTERDAM_TOKEN_TRANSFER_GAS_LIMIT = 200_000n;
+export const GLAMSTERDAM_PERMIT_GAS_LIMIT = 320_000n;
+/** Gas for a plain value transfer that creates the recipient's account (21,000 + 183,600). */
+export const GLAMSTERDAM_NEW_ACCOUNT_TRANSFER_GAS = 204_600n;
+
+
+/** Gas for a value transfer that may create the recipient's account on this chain. */
+export function newAccountTransferGas(chainId: bigint | number): bigint {
+  return pricesNewState(chainId) ? GLAMSTERDAM_NEW_ACCOUNT_TRANSFER_GAS : 21_000n;
+}
+
+/** Never send a forward leg with more gas than this, whatever an estimate says. */
+export const MAX_TOKEN_GAS_LIMIT = 1_000_000n;
+
+export interface TokenGasLimits {
+  permit: bigint;
+  transfer: bigint;
+}
+
+/** The permit and transfer gas limits for an EVM chain. */
+export function tokenGasLimits(chainId: bigint | number): TokenGasLimits {
+  return pricesNewState(chainId)
+    ? { permit: GLAMSTERDAM_PERMIT_GAS_LIMIT, transfer: GLAMSTERDAM_TOKEN_TRANSFER_GAS_LIMIT }
+    : { permit: PERMIT_GAS_LIMIT, transfer: TOKEN_TRANSFER_GAS_LIMIT };
+}
+
+/** Chain id of a system token chain, for pricing its gas without an RPC call. */
+export function evmChainIdFor(cryptocurrency: string): bigint {
+  const network = cryptocurrency.toUpperCase().split('_').pop();
+  if (network === 'ETH') return 1n;
+  if (network === 'POL') return 137n;
+  if (network === 'BASE') return 8453n;
+  throw new Error(`Not an EVM token chain: ${cryptocurrency}`);
+}
+
+/**
+ * The limit for one leg: the node's estimate plus 25%, never below the chain's
+ * fixed limit and never above MAX_TOKEN_GAS_LIMIT. The estimate is what makes
+ * this follow a chain that reprices state later (Base and Polygon may); an
+ * estimate that fails falls back to the fixed limit, which is what every leg
+ * was sent with before.
+ */
+export async function legGasLimit(
+  estimate: () => Promise<bigint>,
+  floor: bigint,
+): Promise<bigint> {
+  let estimated: bigint;
+  try {
+    estimated = BigInt(await estimate());
+  } catch {
+    return floor;
+  }
+  const padded = (estimated * 125n) / 100n;
+  if (padded <= floor) return floor;
+  return padded > MAX_TOKEN_GAS_LIMIT ? MAX_TOKEN_GAS_LIMIT : padded;
+}
 
 /**
  * Headroom on the gas top-up. Gas price can rise between funding the address
@@ -231,9 +305,10 @@ export async function forwardTokenViaRelayer(params: {
   if (total <= 0n) return null;
 
   // permit + one transferFrom per recipient.
+  const limits = tokenGasLimits(chainId);
   const gasPrice = await currentGasPrice(provider);
   const estimated =
-    (PERMIT_GAS_LIMIT + TOKEN_TRANSFER_GAS_LIMIT * BigInt(recipients.length)) * gasPrice;
+    (limits.permit + limits.transfer * BigInt(recipients.length)) * gasPrice;
   if (relayer.balance < estimated) {
     throw new RelayerUnderfundedError({
       relayerAddress: relayer.address,
@@ -273,10 +348,14 @@ export async function forwardTokenViaRelayer(params: {
 
   // A permit on its own moves no funds, so a failure up to here leaves the
   // caller free to fall back to the top-up path.
+  const permitGas = await legGasLimit(
+    () => relayerToken.permit.estimateGas(owner.address, relayer.address, total, deadline, v, r, s),
+    limits.permit,
+  );
   const permitTx = await withRelayerNonce(laneKey, provider, relayer.address, (n) =>
     relayerToken.permit(
       owner.address, relayer.address, total, deadline, v, r, s,
-      { gasLimit: PERMIT_GAS_LIMIT, nonce: n },
+      { gasLimit: permitGas, nonce: n },
     ),
   );
   const permitReceipt = await permitTx.wait();
@@ -291,10 +370,15 @@ export async function forwardTokenViaRelayer(params: {
   for (const recipient of recipients) {
     if (recipient.amount <= 0n) continue;
     try {
+      // Estimated only now: until the permit mined there was no allowance.
+      const legGas = await legGasLimit(
+        () => relayerToken.transferFrom.estimateGas(owner.address, recipient.address, recipient.amount),
+        limits.transfer,
+      );
       const tx = await withRelayerNonce(laneKey, provider, relayer.address, (n) =>
         relayerToken.transferFrom(
           owner.address, recipient.address, recipient.amount,
-          { gasLimit: TOKEN_TRANSFER_GAS_LIMIT, nonce: n },
+          { gasLimit: legGas, nonce: n },
         ),
       );
       const receipt = await tx.wait();
@@ -333,16 +417,24 @@ export async function ensureGasForTransfers(params: {
 }): Promise<string | null> {
   const { cryptocurrency, provider, address, transferCount } = params;
 
+  const { chainId } = await provider.getNetwork();
   const gasPrice = await currentGasPrice(provider);
-  const needed = TOKEN_TRANSFER_GAS_LIMIT * BigInt(Math.max(1, transferCount)) * gasPrice;
+  const needed = tokenGasLimits(chainId).transfer * BigInt(Math.max(1, transferCount)) * gasPrice;
   const balance = await provider.getBalance(address);
   if (balance >= needed) return null;
 
   const shortfall = (needed - balance) * TOPUP_BUFFER_MULTIPLIER;
   const relayer = await getGasRelayer(cryptocurrency, provider);
 
-  // The relayer needs the top-up *and* gas to send it.
-  const sendCost = 21_000n * gasPrice;
+  // The relayer needs the top-up *and* gas to send it. A payment address is
+  // usually brand new, and from Glamsterdam a transfer that creates an account
+  // on Ethereum takes 204,600 gas, not 21,000. The node's estimate knows which
+  // case this is; it is sent as the limit so the check and the send agree.
+  const sendGas = await legGasLimit(
+    () => provider.estimateGas({ from: relayer.address, to: address, value: shortfall }),
+    newAccountTransferGas(chainId),
+  );
+  const sendCost = sendGas * gasPrice;
   if (relayer.balance < shortfall + sendCost) {
     throw new RelayerUnderfundedError({
       relayerAddress: relayer.address,
@@ -353,9 +445,8 @@ export async function ensureGasForTransfers(params: {
     });
   }
 
-  const { chainId } = await provider.getNetwork();
   const tx = await withRelayerNonce(`${chainId}:${relayer.address}`, provider, relayer.address, (n) =>
-    relayer.wallet.sendTransaction({ to: address, value: shortfall, nonce: n }),
+    relayer.wallet.sendTransaction({ to: address, value: shortfall, gasLimit: sendGas, nonce: n }),
   );
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) {
