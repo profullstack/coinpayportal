@@ -75,6 +75,7 @@ const createEscrowSchema = z.object({
   beneficiary_email: z.string().email('beneficiary_email must be a valid email').optional(),
   marketplace_fee_percent: z.number({ invalid_type_error: 'marketplace_fee_percent must be a number' }).positive('marketplace_fee_percent must be greater than zero').max(20, 'marketplace_fee_percent must be at most 20').optional(),
   marketplace_fee_address: z.string().min(10, 'marketplace_fee_address must be at least 10 characters').optional(),
+  notify_parties: z.boolean({ invalid_type_error: 'notify_parties must be a boolean' }).optional(),
 });
 
 // ── Helpers ─────────────────────────────────────────────────
@@ -196,7 +197,17 @@ export async function createEscrow(
   // redacted from the response below. The row keeps them, so notification still
   // works.
   const autoResolved = { depositor: false, beneficiary: false };
-  if (!data.depositor_email || !data.beneficiary_email) {
+
+  // notify_parties: false is for a platform that settles escrows on its
+  // users' behalf and tells them itself (ugig pays gig invoices through an
+  // escrow it releases the moment it is funded). Its counterparties never
+  // asked CoinPay for mail, and a 1-hour escrow would trip every expiry
+  // reminder at once, so no email is stored, supplied or looked up. Emails
+  // only drive notifications (and merchant-JWT read access by email), never
+  // where funds go.
+  if (data.notify_parties === false) {
+    data = { ...data, depositor_email: undefined, beneficiary_email: undefined };
+  } else if (!data.depositor_email || !data.beneficiary_email) {
     const lookupEmail = async (address: string): Promise<string | null> => {
       // 1. merchant_wallets → merchants
       try {

@@ -45,6 +45,7 @@ export interface CreateEscrowInput {
   beneficiary_email?: string;              // optional email for settlement notifications
   marketplace_fee_percent?: number;        // owning business's cut of a release, 0 < x <= 20
   marketplace_fee_address?: string;        // resolved server-side from the business's wallets; never from the body
+  notify_parties?: boolean;                // false: store no counterparty emails, send CoinPay no escrow mail
 }
 
 export interface Escrow {
