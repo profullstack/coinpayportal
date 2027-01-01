@@ -204,6 +204,50 @@ describe('prepareTransaction', () => {
       }
     });
 
+    it('takes the node estimate for ETH to a new account (204,600 after Glamsterdam)', async () => {
+      const supabase = createMockSupabase();
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', result: '0x5', id: 1 }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', result: '0x31f38', id: 2 }) });
+
+      const result = await prepareTransaction(supabase, 'w1', {
+        from_address: '0xSENDER',
+        to_address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+        chain: 'ETH',
+        amount: '1.5',
+        priority: 'medium',
+      });
+
+      expect(result.success).toBe(true);
+      if (!result.success || result.data.unsigned_tx.type !== 'evm') return;
+      expect(result.data.unsigned_tx.gasLimit).toBe(204_600);
+      // The quote is restated for the real limit: 204,600 x 30 gwei.
+      expect(result.data.fee.gasLimit).toBe(204_600);
+      expect(Number(result.data.fee.fee)).toBeCloseTo(0.006138, 9);
+      const estimateCall = JSON.parse(mockFetch.mock.calls[1][1].body);
+      expect(estimateCall.method).toBe('eth_estimateGas');
+    });
+
+    it('pads a token transfer estimate by 25% and never goes below the quote', async () => {
+      const supabase = createMockSupabase({
+        addressResult: { id: 'addr-1', address: '0xSENDER', chain: 'USDC_ETH' },
+      });
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', result: '0x0', id: 1 }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ jsonrpc: '2.0', result: '0x29810', id: 2 }) });
+
+      const result = await prepareTransaction(supabase, 'w1', {
+        from_address: '0xSENDER',
+        to_address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+        chain: 'USDC_ETH',
+        amount: '10',
+      });
+
+      expect(result.success).toBe(true);
+      if (!result.success || result.data.unsigned_tx.type !== 'evm') return;
+      expect(result.data.unsigned_tx.gasLimit).toBe(212_500); // 170,000 x 1.25
+    });
+
     it('should prepare POL transaction', async () => {
       const supabase = createMockSupabase({
         addressResult: { id: 'addr-1', address: '0xSENDER', chain: 'POL' },

@@ -17,6 +17,7 @@ beforeEach(() => {
   balance = vi.spyOn(ethers.JsonRpcProvider.prototype, 'getBalance').mockResolvedValue(ethers.parseEther('10'));
   vi.spyOn(ethers.JsonRpcProvider.prototype, 'getFeeData').mockResolvedValue(new ethers.FeeData(1_000_000_000n, null, null));
   vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockResolvedValue('0x');
+  vi.spyOn(ethers.JsonRpcProvider.prototype, 'estimateGas').mockResolvedValue(21_000n);
   vi.spyOn(ethers.JsonRpcProvider.prototype, 'send').mockRejectedValue(new Error('External RPC prohibited in unit test'));
   send = vi.spyOn(ethers.Wallet.prototype, 'sendTransaction').mockResolvedValue({
     hash: 'synthetic-hash', wait: vi.fn().mockResolvedValue({ status: 1 }),
@@ -91,11 +92,13 @@ describe('Ethereum native transfer gas', () => {
   const code = (value: string) => vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockResolvedValue(value);
   const gas = () => vi.spyOn(ethers.JsonRpcProvider.prototype, 'estimateGas');
 
-  it('uses 21000 for a plain account, without an estimate', async () => {
-    const estimate = gas();
+  it.each([
+    ['an account in use', 21_000n],
+    ['an account that does not exist yet', 204_600n],
+  ])('uses the estimate as it is for %s', async (_, estimate) => {
+    gas().mockResolvedValue(estimate);
     await provider.sendTransaction(from, merchant, '1', privateKey);
-    expect(estimate).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gasLimit: 21_000n }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gasLimit: estimate }));
   });
 
   it('estimates for an EIP-7702 delegated account, which 21000 cannot pay', async () => {
@@ -116,7 +119,7 @@ describe('Ethereum native transfer gas', () => {
 
   it('gives each split leg its own limit', async () => {
     vi.spyOn(ethers.JsonRpcProvider.prototype, 'getCode').mockImplementation(async a => (a === fee ? '0xef0100' + '44'.repeat(20) : '0x'));
-    gas().mockResolvedValue(30_000n);
+    gas().mockImplementation(async tx => (tx.to === fee ? 30_000n : 21_000n));
     await provider.sendSplitTransaction(from, [{ address: merchant, amount: '1' }, { address: fee, amount: '0.01' }], privateKey);
     expect(send.mock.calls.map(c => (c[0] as { gasLimit: bigint }).gasLimit)).toEqual([21_000n, 36_000n]);
   });

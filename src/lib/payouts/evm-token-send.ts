@@ -3,7 +3,7 @@
  * payout through them would have sent POL. Token payouts go through here.
  */
 import { ethers } from 'ethers';
-import { TOKEN_TRANSFER_GAS_LIMIT, ERC20_ABI } from '@/lib/wallets/evm-gas';
+import { ERC20_ABI, legGasLimit, tokenGasLimits } from '@/lib/wallets/evm-gas';
 import { EVM_PAYOUT_TOKENS } from './payout-wallet';
 
 export function isEvmPayoutToken(cryptocurrency: string): boolean {
@@ -36,12 +36,13 @@ export async function checkTokenPayout(
   const provider = new ethers.JsonRpcProvider(rpcUrl);
   const contract = new ethers.Contract(token.contract, ERC20_ABI, provider);
   const units = toTokenUnits(amount, token.decimals);
-  const [rawBalance, native, fee] = await Promise.all([
+  const [rawBalance, native, fee, network] = await Promise.all([
     contract.balanceOf(from) as Promise<bigint>,
     provider.getBalance(from),
     provider.getFeeData(),
+    provider.getNetwork(),
   ]);
-  const gasCost = TOKEN_TRANSFER_GAS_LIMIT * (fee.maxFeePerGas ?? fee.gasPrice ?? 0n);
+  const gasCost = tokenGasLimits(network.chainId).transfer * (fee.maxFeePerGas ?? fee.gasPrice ?? 0n);
   const tokenBalance = ethers.formatUnits(rawBalance, token.decimals);
   const nativeBalance = ethers.formatEther(native);
   if (units <= 0n) {
@@ -80,7 +81,15 @@ export async function sendTokenPayout(
     throw new Error('Sender address does not match the signing wallet');
   }
   const contract = new ethers.Contract(token.contract, ERC20_ABI, wallet);
-  const tx = await contract.transfer(ethers.getAddress(to), units, { gasLimit: TOKEN_TRANSFER_GAS_LIMIT });
+  const recipient = ethers.getAddress(to);
+  const { chainId } = await provider.getNetwork();
+  // A recipient with no balance yet costs a new storage slot: ~170,000 gas on
+  // Ethereum from Glamsterdam (see evm-gas.ts), more than the old fixed 120,000.
+  const gasLimit = await legGasLimit(
+    () => contract.transfer.estimateGas(recipient, units),
+    tokenGasLimits(chainId).transfer,
+  );
+  const tx = await contract.transfer(recipient, units, { gasLimit });
   const receipt = await tx.wait();
   if (receipt && receipt.status !== 1) throw new Error(`token transfer reverted: ${tx.hash}`);
   return tx.hash;

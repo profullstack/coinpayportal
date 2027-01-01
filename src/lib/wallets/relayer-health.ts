@@ -19,8 +19,8 @@ import { escapeHtml } from '@/lib/email/escape';
 import { getRpcUrl } from '@/lib/blockchain/providers';
 import { claimOpsSlot, sendOpsAlert } from '@/lib/ops/alerts';
 import {
-  PERMIT_GAS_LIMIT,
-  TOKEN_TRANSFER_GAS_LIMIT,
+  evmChainIdFor,
+  tokenGasLimits,
   type RelayerUnderfundedError,
 } from './evm-gas';
 import { Connection, PublicKey } from '@solana/web3.js';
@@ -49,8 +49,14 @@ function networkFor(chain: SystemBlockchain) {
   return RELAYER_NETWORKS.find((n) => n.chain.split('_')[1] === chain.split('_')[1]);
 }
 
-export function sweepCostWei(gasPrice: bigint): bigint {
-  return (PERMIT_GAS_LIMIT + TOKEN_TRANSFER_GAS_LIMIT * 2n) * gasPrice;
+/**
+ * Gas limits of one sweep (permit + two transferFroms) on a chain, priced. On
+ * Ethereum that is 720,000 gas from Glamsterdam, up from 340,000, so the same
+ * gas price asks for about twice the float (see tokenGasLimits).
+ */
+export function sweepCostWei(gasPrice: bigint, chainId: bigint = 137n): bigint {
+  const { permit, transfer } = tokenGasLimits(chainId);
+  return (permit + transfer * 2n) * gasPrice;
 }
 
 /**
@@ -66,12 +72,15 @@ export function sweepCostWei(gasPrice: bigint): bigint {
  * paddedLegacyGasPrice), but never less than one sweep at the ceiling, because
  * a node refuses a tx whose gasLimit x maxFeePerGas the sender cannot cover.
  */
-export function relayerWarnBelowWei(fee: { gasPrice: bigint | null; maxFeePerGas: bigint | null }): bigint {
+export function relayerWarnBelowWei(
+  fee: { gasPrice: bigint | null; maxFeePerGas: bigint | null },
+  chainId: bigint = 137n,
+): bigint {
   const ceiling = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
   const quoted = fee.gasPrice ?? ceiling;
   const expected = quoted + (quoted + 1n) / 2n;
-  const spend = sweepCostWei(expected) * RELAYER_WARN_SWEEPS;
-  const sendable = sweepCostWei(ceiling);
+  const spend = sweepCostWei(expected, chainId) * RELAYER_WARN_SWEEPS;
+  const sendable = sweepCostWei(ceiling, chainId);
   return spend > sendable ? spend : sendable;
 }
 
@@ -137,7 +146,7 @@ export async function checkRelayerFloats(
         provider.getBalance(address),
         provider.getFeeData(),
       ]);
-      const warnBelowWei = relayerWarnBelowWei(fee);
+      const warnBelowWei = relayerWarnBelowWei(fee, evmChainIdFor(chain));
       const low = balanceWei < warnBelowWei;
       floats.push({ network, address, balanceWei, warnBelowWei, low });
 
