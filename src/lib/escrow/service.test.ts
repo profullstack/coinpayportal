@@ -380,6 +380,36 @@ describe('Escrow Service', () => {
         expect(result.error).toMatch(/wallet to receive the marketplace fee/);
       });
 
+      it('notify_parties: false stores no emails and looks none up', async () => {
+        const { supabase, inserts } = capturingSupabase();
+        const result = await createEscrow(supabase, {
+          ...base,
+          depositor_email: 'payer@example.com',
+          beneficiary_email: 'payee@example.com',
+          notify_parties: false,
+        });
+        expect(result.success).toBe(true);
+        expect(inserts[0].depositor_email).toBeNull();
+        expect(inserts[0].beneficiary_email).toBeNull();
+        // The wallet-to-email lookup reads merchant_wallets / business_wallets;
+        // with notifications off it must not run at all.
+        const tables = (supabase.from as any).mock.calls.map((c: any[]) => c[0]);
+        expect(tables).not.toContain('merchant_wallets');
+        expect(tables).not.toContain('business_wallets');
+      });
+
+      it('keeps supplied emails when notify_parties is left out', async () => {
+        const { supabase, inserts } = capturingSupabase();
+        const result = await createEscrow(supabase, {
+          ...base,
+          depositor_email: 'payer@example.com',
+          beneficiary_email: 'payee@example.com',
+        });
+        expect(result.success).toBe(true);
+        expect(inserts[0].depositor_email).toBe('payer@example.com');
+        expect(inserts[0].beneficiary_email).toBe('payee@example.com');
+      });
+
       it('refuses a percent above 20', async () => {
         const { supabase } = capturingSupabase();
         const result = await createEscrow(supabase, {
