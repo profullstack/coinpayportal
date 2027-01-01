@@ -108,4 +108,56 @@ describe('POST /api/escrow marketplace fee', () => {
     expect(mockResolvePayee).not.toHaveBeenCalled();
     expect(mockCreateEscrow.mock.calls[0][1].marketplace_fee_address).toBeUndefined();
   });
+
+  describe('refund_to_business', () => {
+    const { depositor_address: _omit, ...noDepositor } = escrowBody;
+
+    it("sends any refund to the owning business's wallet, resolved once with the fee payee", async () => {
+      mockResolvePayee.mockResolvedValue({ ok: true, address: 'BusinessSolWallet', source: 'business' });
+
+      const res = await POST(post({ ...noDepositor, marketplace_fee_percent: 5, refund_to_business: true }));
+
+      expect(res.status).toBe(201);
+      expect(mockResolvePayee).toHaveBeenCalledTimes(1);
+      const input = mockCreateEscrow.mock.calls[0][1];
+      expect(input.depositor_address).toBe('BusinessSolWallet');
+      expect(input.marketplace_fee_address).toBe('BusinessSolWallet');
+      expect(input.refund_to_business).toBeUndefined();
+    });
+
+    it('refuses it together with a depositor_address', async () => {
+      mockResolvePayee.mockResolvedValue({ ok: true, address: 'BusinessSolWallet', source: 'business' });
+
+      const res = await POST(post({ ...escrowBody, refund_to_business: true }));
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/not both/);
+      expect(mockCreateEscrow).not.toHaveBeenCalled();
+    });
+
+    it('refuses it when the business has no wallet for the chain', async () => {
+      mockResolvePayee.mockResolvedValue({
+        ok: false,
+        code: 'PAYEE_REQUIRED',
+        error: 'No SOL wallet could be determined from your account',
+        status: 400,
+      });
+
+      const res = await POST(post({ ...noDepositor, refund_to_business: true }));
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/Refund address: No SOL wallet/);
+      expect(mockCreateEscrow).not.toHaveBeenCalled();
+    });
+
+    it('is ignored unless it is exactly true', async () => {
+      const res = await POST(post({ ...escrowBody, refund_to_business: 'yes' }));
+
+      expect(res.status).toBe(201);
+      expect(mockResolvePayee).not.toHaveBeenCalled();
+      const input = mockCreateEscrow.mock.calls[0][1];
+      expect(input.depositor_address).toBe(escrowBody.depositor_address);
+      expect(input.refund_to_business).toBeUndefined();
+    });
+  });
 });

@@ -217,13 +217,37 @@ export async function POST(request: NextRequest) {
 
     // When no wallet addresses provided but emails are, use placeholder addresses
     // The escrow service will generate a deposit address; beneficiary is paid out via email flow
-    if (!normalizedBody.depositor_address && normalizedBody.depositor_email) {
+    if (!normalizedBody.depositor_address && normalizedBody.depositor_email && normalizedBody.refund_to_business !== true) {
       // Generate a placeholder — the actual deposit address is created by the escrow service
       normalizedBody.depositor_address = `pending:${normalizedBody.depositor_email}`;
     }
     if (!normalizedBody.beneficiary_address && normalizedBody.beneficiary_email) {
       normalizedBody.beneficiary_address = `pending:${normalizedBody.beneficiary_email}`;
     }
+
+    // The owning business's own receiving wallet for the escrow's chain,
+    // resolved once. It is the only address besides the two parties' that an
+    // escrow may name, and it is never taken from the body.
+    let ownerWallet: { ok: true; address: string } | { ok: false; error: string } | null = null;
+    const resolveOwnerWallet = async () => {
+      if (ownerWallet) return ownerWallet;
+      const { data: owner } = await supabase
+        .from('businesses')
+        .select('merchant_id')
+        .eq('id', businessId)
+        .single();
+      const payee = owner?.merchant_id
+        ? await resolvePayee(supabase, {
+            businessId: businessId as string,
+            merchantId: owner.merchant_id,
+            cryptocurrency: String(normalizedBody.chain || ''),
+          })
+        : null;
+      ownerWallet = payee && payee.ok
+        ? { ok: true, address: payee.address }
+        : { ok: false, error: payee && !payee.ok ? payee.error : 'owning business not found' };
+      return ownerWallet;
+    };
 
     // Marketplace fee payee: never trusted from the body. It is the owning
     // business's own receiving wallet for the escrow's chain, so a fee can only
@@ -236,29 +260,39 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      const { data: owner } = await supabase
-        .from('businesses')
-        .select('merchant_id')
-        .eq('id', businessId)
-        .single();
-      const payee = owner?.merchant_id
-        ? await resolvePayee(supabase, {
-            businessId,
-            merchantId: owner.merchant_id,
-            cryptocurrency: String(normalizedBody.chain || ''),
-          })
-        : null;
-      if (!payee || !payee.ok) {
+      const payee = await resolveOwnerWallet();
+      if (!payee.ok) {
+        return NextResponse.json({ error: `Marketplace fee: ${payee.error}` }, { status: 400 });
+      }
+      normalizedBody.marketplace_fee_address = payee.address;
+    }
+
+    // refund_to_business: any refund goes to the owning business's own wallet
+    // instead of a depositor address. For a platform that settles the escrow
+    // itself and never refunds it (ugig releases a gig invoice escrow as soon
+    // as it is funded, auto-release as the fallback), so its payer is not
+    // asked for a refund address they will never use. Exclusive with
+    // depositor_address so a caller cannot think it set both.
+    const refundToBusiness = normalizedBody.refund_to_business === true;
+    delete normalizedBody.refund_to_business;
+    if (refundToBusiness) {
+      if (!businessId) {
         return NextResponse.json(
-          {
-            error: payee && !payee.ok
-              ? `Marketplace fee: ${payee.error}`
-              : 'Marketplace fee: owning business not found',
-          },
+          { error: 'refund_to_business requires an escrow owned by a business' },
           { status: 400 }
         );
       }
-      normalizedBody.marketplace_fee_address = payee.address;
+      if (normalizedBody.depositor_address) {
+        return NextResponse.json(
+          { error: 'Send either depositor_address or refund_to_business, not both' },
+          { status: 400 }
+        );
+      }
+      const wallet = await resolveOwnerWallet();
+      if (!wallet.ok) {
+        return NextResponse.json({ error: `Refund address: ${wallet.error}` }, { status: 400 });
+      }
+      normalizedBody.depositor_address = wallet.address;
     }
 
     const result = await createEscrow(supabase, {
